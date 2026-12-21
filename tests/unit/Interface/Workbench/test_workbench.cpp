@@ -30,7 +30,13 @@ void reflect(Visitor& v, NotesState& s)
 class Notes : public Workbench
 {
 public:
-    explicit Notes(const WorkbenchOptions& options = {})
+    // An overload, not a `= {}` default argument: GCC 13 cannot convert `{}` to WorkbenchOptions there.
+    Notes()
+        : Notes(WorkbenchOptions{})
+    {
+    }
+
+    explicit Notes(const WorkbenchOptions& options)
         : Workbench("notes", options)
     {
         persist(m_state);

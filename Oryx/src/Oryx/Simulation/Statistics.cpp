@@ -167,7 +167,10 @@ CrossTable cross_table(const ExperimentResult& result)
         {
             throw ExperimentError("matchup '" + matchup_key(matchup) + "': cross tables and ratings cover two-seat matchups only");
         }
-        seats.emplace_back(index_of(matchup.seats[0]), index_of(matchup.seats[1]));
+        // Two statements: argument evaluation order is unspecified, and the strategy order is the order of first appearance.
+        const size_t first = index_of(matchup.seats[0]);
+        const size_t second = index_of(matchup.seats[1]);
+        seats.emplace_back(first, second);
     }
 
     std::map<std::string, Metrics> totals = aggregate_all(result);
