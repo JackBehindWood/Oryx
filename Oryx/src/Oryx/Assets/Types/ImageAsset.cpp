@@ -3,8 +3,8 @@
 
 #include "Oryx/Core/Error.h"
 
-#if defined(__GNUC__) && !defined(__clang__) && !defined(__OPTIMIZE__)
-// GCC rejects stb's SSE2 resampler at -O0 ("the last argument must be an 8-bit immediate"); the scalar path is fine for assets.
+#if defined(__GNUC__) && !defined(__clang__)
+// GCC rejects stb's SSE2 resampler when it is not inlined with a constant ("the last argument must be an 8-bit immediate"); the scalar path is fine for assets.
 #define STBI_NO_SIMD
 #endif
 #define STB_IMAGE_IMPLEMENTATION
