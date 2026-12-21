@@ -17,10 +17,21 @@ void HeapAllocator::deallocate(void* pointer, size_t size, size_t alignment) noe
 {
     if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__)
     {
+#if defined(__cpp_sized_deallocation)
         ::operator delete(pointer, size);
+#else
+        // clang with libstdc++ declares no sized operator delete unless -fsized-deallocation is on.
+        (void)size;
+        ::operator delete(pointer);
+#endif
         return;
     }
+#if defined(__cpp_sized_deallocation)
     ::operator delete(pointer, size, std::align_val_t(alignment));
+#else
+    (void)size;
+    ::operator delete(pointer, std::align_val_t(alignment));
+#endif
 }
 
 HeapAllocator& heap_allocator()

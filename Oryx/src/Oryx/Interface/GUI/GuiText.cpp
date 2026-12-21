@@ -1,6 +1,11 @@
 #include "oxpch.h"
 #include "Oryx/Interface/GUI/GuiTextField.h"
 
+#include <cerrno>
+#include <charconv>
+#include <cstdlib>
+#include <cstring>
+
 namespace oryx::gui
 {
 
@@ -272,11 +277,29 @@ bool parse_number(std::string_view text, double& out)
         text.remove_prefix(1);
     }
     double parsed = 0.0;
+#if defined(__cpp_lib_to_chars)
     const std::from_chars_result result = std::from_chars(text.data(), text.data() + text.size(), parsed);
     if (result.ec != std::errc() || result.ptr != text.data() + text.size() || !std::isfinite(parsed))
     {
         return false;
     }
+#else
+    // libc++ before floating-point from_chars (the macOS CI toolchain): strtod on a NUL-terminated stack copy.
+    char buffer[64];
+    if (text.size() >= sizeof(buffer))
+    {
+        return false;
+    }
+    std::memcpy(buffer, text.data(), text.size());
+    buffer[text.size()] = '\0';
+    char* parsed_end = nullptr;
+    errno = 0;
+    parsed = std::strtod(buffer, &parsed_end);
+    if (parsed_end != buffer + text.size() || errno == ERANGE || !std::isfinite(parsed))
+    {
+        return false;
+    }
+#endif
     out = parsed;
     return true;
 }

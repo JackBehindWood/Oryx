@@ -1,6 +1,11 @@
 #pragma once
 
 #include "Oryx.h"
+// Not in Oryx.h when graphics are off (they normally arrive through Dashboard.h).
+#include "Oryx/Dashboard/Feed/ReplayFiles.h"
+#include "Oryx/Dashboard/Feed/ReplayLog.h"
+#include "Oryx/Dashboard/Feed/ReplayPlayer.h"
+#include "Oryx/Dashboard/Feed/ReplayPosition.h"
 #include "unit/MemoryTestSupport.h"
 
 namespace oryx::test

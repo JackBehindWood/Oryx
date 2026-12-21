@@ -64,6 +64,11 @@ std::string shortcut_text(const Shortcut& shortcut)
     return text;
 }
 
+Workbench::Workbench(std::string name)
+    : Workbench(std::move(name), WorkbenchOptions{})
+{
+}
+
 Workbench::Workbench(std::string name, const WorkbenchOptions& options)
     : m_name(std::move(name))
     , m_state_key("workbench." + m_name)

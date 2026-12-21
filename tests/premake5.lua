@@ -59,7 +59,7 @@ project "Tests"
     useOryxGraphics()
     useOryxLogCapture()
     if not graphicsEnabled() then
-        removefiles { "unit/Renderer/**", "unit/Interface/**", "unit/Dashboard/View/**", "unit/Dashboard/Workbench/**", "unit/Devtools/**", "unit/Graphics/**", "unit/Shaders/**", "unit/Board/Graphics/**", "unit/Assets/test_gpu_*", "benchmark/bench_im_context.cpp", "benchmark/bench_gui.cpp" }
+        removefiles { "unit/Renderer/**", "unit/Interface/**", "unit/Dashboard/View/**", "unit/Dashboard/Workbench/**", "unit/Dashboard/test_replay_roundtrip.cpp", "unit/Devtools/**", "unit/Graphics/**", "unit/Shaders/**", "unit/Board/Graphics/**", "unit/Assets/test_gpu_*", "benchmark/bench_im_context.cpp", "benchmark/bench_gui.cpp" }
     end
 
     useOryxWholeArchive()
