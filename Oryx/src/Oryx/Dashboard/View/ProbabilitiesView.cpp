@@ -3,6 +3,7 @@
 #include "Oryx/Dashboard/View/DashboardViewRegistry.h"
 #include "Oryx/Dashboard/View/DecisionTable.h"
 #include "Oryx/Dashboard/View/ViewFormat.h"
+#include "Oryx/Core/StableSort.h"
 #include "Oryx/Interface/GUI/Gui.h"
 #include "Oryx/Interface/GUI/GuiControls.h"
 #include "Oryx/Interface/GUI/GuiData.h"
@@ -38,7 +39,7 @@ struct Distribution
             result.total += view.scores[i].probability;
         }
     }
-    std::stable_sort(result.order.begin(), result.order.begin() + static_cast<std::ptrdiff_t>(result.count), [&](uint32_t a, uint32_t b) { return view.scores[a].probability > view.scores[b].probability; });
+    stable_sort_in_place(result.order.begin(), result.order.begin() + static_cast<std::ptrdiff_t>(result.count), [&](uint32_t a, uint32_t b) { return view.scores[a].probability > view.scores[b].probability; });
     for (size_t row = 0; row < result.count && result.total > 0.0; ++row)
     {
         const double p = view.scores[result.order[row]].probability / result.total;

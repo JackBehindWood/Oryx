@@ -2,6 +2,7 @@
 
 #include "Oryx/Dashboard/View/DecisionTable.h"
 #include "Oryx/Dashboard/View/ViewFormat.h"
+#include "Oryx/Core/StableSort.h"
 #include "Oryx/Interface/GUI/Gui.h"
 #include "Oryx/Interface/GUI/GuiControls.h"
 #include "Oryx/Interface/GUI/GuiData.h"
@@ -102,7 +103,7 @@ void draw_decision_table(DashboardModel& model, const RecordView& view, const De
         extent = 1.0f;
     }
     // Stable, so equal scores keep the strategy's own order.
-    std::stable_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(rows), [&](uint32_t a, uint32_t b) { return sort_key(view.scores[a], shown.probabilities) > sort_key(view.scores[b], shown.probabilities); });
+    stable_sort_in_place(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(rows), [&](uint32_t a, uint32_t b) { return sort_key(view.scores[a], shown.probabilities) > sort_key(view.scores[b], shown.probabilities); });
 
     bool flat_values = shown.values;
     float first_value = 0.0f;

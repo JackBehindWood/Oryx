@@ -2,6 +2,7 @@
 #include "Oryx/Interface/GUI/Dock/DockOps.h"
 
 #include "Oryx/Core/Error.h"
+#include "Oryx/Core/StableSort.h"
 
 namespace oryx::gui
 {
@@ -1571,7 +1572,7 @@ DockLayout build_default_layout(const PanelTable& panels)
     const uint32_t count = panels.count < k_max_panels ? panels.count : k_max_panels;
     for (uint32_t i = 0; i < count; ++i)
         order[i] = i;
-    std::stable_sort(order, order + count, [&panels](uint32_t a, uint32_t b) { return panels.descs[a].order < panels.descs[b].order; });
+    stable_sort_in_place(order, order + count, [&panels](uint32_t a, uint32_t b) { return panels.descs[a].order < panels.descs[b].order; });
     for (uint32_t i = 0; i < count; ++i)
     {
         const PanelDesc& desc = panels.descs[order[i]];
