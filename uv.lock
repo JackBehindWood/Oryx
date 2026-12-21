@@ -14,12 +14,9 @@ resolution-markers = [
 ]
 
 [manifest]
-members = [
-    "pyforge",
-]
 
 [manifest.dependency-groups]
-dev = [{ name = "pyforge", extras = ["menu", "plugins"], editable = "build_system/pyforge" }]
+dev = [{ name = "pyforge-build", extras = ["menu", "plugins"], editable = "../pyforge-build" }]
 docs = [
     { name = "mkdocs", specifier = ">=1.6,<2" },
     { name = "mkdocs-material", specifier = ">=9.5" },
@@ -1246,8 +1243,8 @@ wheels = [
 ]
 
 [[package]]
-name = "pyforge"
-source = { editable = "build_system/pyforge" }
+name = "pyforge-build"
+source = { editable = "../pyforge-build" }
 dependencies = [
     { name = "rich" },
     { name = "typer" },

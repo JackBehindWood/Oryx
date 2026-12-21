@@ -1,6 +1,5 @@
 vendor/
 tests/
-build_system/pyforge/
 build/
 site/
 bin/

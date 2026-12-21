@@ -1,15 +1,13 @@
-[tool.uv.workspace]
-members = ["build_system/pyforge"]
-
 [tool.uv]
 package = false
 default-groups = ["dev", "research", "docs"]
 
 [tool.uv.sources]
-pyforge = { workspace = true }
+# pyforge-build lives in its own repository; this checkout expects it next to Oryx.
+pyforge-build = { path = "../pyforge-build", editable = true }
 
 [dependency-groups]
-dev = ["pyforge[menu,plugins]"]
+dev = ["pyforge-build[menu,plugins]"]
 research = [
     "ipykernel>=6.29",
     "numpy>=2.1",

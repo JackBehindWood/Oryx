@@ -49,11 +49,12 @@ To suggest a feature or improvement:
 
 #### Build & test
 
-The build/tooling CLI is `pyforge` (`forge` on the command line), documented in
-[`build_system/pyforge/README.md`](build_system/pyforge/README.md) and
-[`docs/tooling.md`](docs/tooling.md). Two ways to get it:
+The build/tooling CLI is `pyforge-build` (`forge` on the command line). It lives in its own
+repository, [pyforge-build](https://github.com/JackBehindWood/pyforge-build), which this checkout expects as a sibling
+folder (`../pyforge-build`, see `[tool.uv.sources]` in `pyproject.toml`). Its README and
+[`docs/tooling.md`](docs/tooling.md) document it. Two ways to get it:
 
-**uv (recommended)** — a single command installs pyforge, its `menu`/`plugins` extras and
+**uv (recommended)** — after `git clone https://github.com/JackBehindWood/pyforge-build ../pyforge-build`, a single command installs pyforge-build, its `menu`/`plugins` extras and
 Oryx's own dev dependencies (research, docs, test) into one workspace:
 ```bash
 uv sync
@@ -61,14 +62,14 @@ uv run forge all          # configure, compile, test
 uv run forge run          # run the Oasis sandbox
 ```
 
-**Plain pip** — no uv required; installs pyforge as a standalone package:
+**Plain pip** — no uv required; installs pyforge-build as a standalone package:
 ```bash
 python -m venv .venv && source .venv/bin/activate    # .venv\Scripts\activate on Windows
-pip install -e "build_system/pyforge[menu,plugins]"
+pip install -e "../pyforge-build[menu,plugins]"
 pip install --group research pytest
 forge all
 ```
 
-Both call the same `forge.toml`-driven CLI; `uv sync`'s workspace is only a convenience for
-working on Oryx and pyforge together. If you're changing pyforge itself, its own test suite
-(`cd build_system/pyforge && pytest`) is faster to iterate against than a full Oryx build.
+Both call the same `forge.toml`-driven CLI. `uv sync` installs `../pyforge-build` as an editable
+install, so a change there is picked up at once. If you're changing pyforge itself, run its own
+test suite in that repository; it is faster to iterate against than a full Oryx build.

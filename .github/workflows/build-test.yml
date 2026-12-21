@@ -82,6 +82,10 @@ jobs:
     - name: Show the toolchain
       run: ${CXX:-c++} --version
 
+    - name: Fetch pyforge-build next to this checkout
+      shell: bash
+      run: git clone --depth 1 https://github.com/JackBehindWood/pyforge-build.git "$GITHUB_WORKSPACE/../pyforge-build"
+
     - name: Select CPython
       run: echo "UV_PYTHON=${{ matrix.py }}" >> "$GITHUB_ENV"
 
@@ -143,6 +147,10 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y build-essential
 
+    - name: Fetch pyforge-build next to this checkout
+      shell: bash
+      run: git clone --depth 1 https://github.com/JackBehindWood/pyforge-build.git "$GITHUB_WORKSPACE/../pyforge-build"
+
     - name: Install uv
       uses: astral-sh/setup-uv@v7
       with:
@@ -150,48 +158,6 @@ jobs:
 
     - name: Test the Oryx plugin
       run: uv run --group test python -m pytest build_system/oryx/tests -q
-
-    - name: Test pyforge
-      working-directory: build_system/pyforge
-      run: uv run --no-default-groups --group test pytest -q --cov=pyforge --cov-report=term
-
-    - name: Smoke-test the forge CLI against a minimal project
-      shell: bash
-      run: |
-        smoke="$RUNNER_TEMP/smoke"
-        cp -r build_system/pyforge/tests/fixtures/hello "$smoke"
-        forge() { uv run --no-default-groups --project "$GITHUB_WORKSPACE/build_system/pyforge" forge "$@"; }
-        cd "$smoke"
-        forge --help
-        forge config show
-        forge --dry-run configure
-
-  extraction:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-
-    - name: Split pyforge into its own history
-      run: |
-        git subtree split --prefix=build_system/pyforge -b pyforge-extracted
-        git worktree add "$RUNNER_TEMP/pyforge-extracted" pyforge-extracted
-
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.11"
-
-    - name: Test the extracted tree in a fresh venv
-      working-directory: ${{ runner.temp }}/pyforge-extracted
-      run: |
-        python -m venv .venv
-        source .venv/bin/activate
-        pip install -e ".[menu,plugins]" pytest
-        pytest -q
 
   pip:
     if: github.event_name != 'pull_request'
@@ -232,12 +198,16 @@ jobs:
         path: ~/.cache/pyforge/premake
         key: ${{ runner.os }}-${{ runner.arch }}-premake-${{ hashFiles('forge.toml') }}
 
-    - name: Install pyforge and Oryx's dev dependencies with plain pip
+    - name: Fetch pyforge-build next to this checkout
+      shell: bash
+      run: git clone --depth 1 https://github.com/JackBehindWood/pyforge-build.git "$GITHUB_WORKSPACE/../pyforge-build"
+
+    - name: Install pyforge-build and Oryx's dev dependencies with plain pip
       run: |
         python -m venv .venv
         source .venv/bin/activate
         pip install --upgrade "pip>=25.1"
-        pip install -e "build_system/pyforge[menu,plugins]"
+        pip install -e "../pyforge-build[menu,plugins]"
         pip install --group research pytest
 
     - name: Build and test (no uv involved)
@@ -260,6 +230,10 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
+    - name: Fetch pyforge-build next to this checkout
+      shell: bash
+      run: git clone --depth 1 https://github.com/JackBehindWood/pyforge-build.git "$GITHUB_WORKSPACE/../pyforge-build"
+
     - name: Install uv
       uses: astral-sh/setup-uv@v7
       with:
@@ -270,7 +244,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [build, tooling, extraction, pip, docs]
+    needs: [build, tooling, pip, docs]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -1,8 +1,8 @@
 # Build tooling (pyforge)
 
-The `forge` CLI drives Premake5 from `forge.toml`. It's project-independent — a package called
-[`pyforge`](https://github.com/JackBehindWood/oryx/blob/main/build_system/pyforge/README.md),
-extracted into `build_system/pyforge/` — extended for Oryx specifically by a plugin,
+The `forge` CLI drives Premake5 from `forge.toml`. It's project-independent: the distribution
+[`pyforge-build`](https://github.com/JackBehindWood/pyforge-build) (Python package `pyforge`) lives in its own repository,
+extended for Oryx specifically by a plugin,
 [`build_system/oryx/`](https://github.com/JackBehindWood/oryx/blob/main/build_system/oryx/).
 See [`build_system/README.md`](https://github.com/JackBehindWood/oryx/blob/main/build_system/README.md)
 for how the pieces fit together.
@@ -188,11 +188,13 @@ pyforge's internals directly.
 
 ## Working on pyforge itself
 
+pyforge lives in its own repository, expected next to this checkout as `../pyforge-build`; `uv sync`
+installs it editable. Run its tests there:
+
 ```bash
-cd build_system/pyforge
-uv sync --group test    # or: pip install -e ".[menu,plugins]" && pip install pytest
-pytest                  # fast unit tests, plus a slow-marked real end-to-end run
+cd ../pyforge-build
+uv run --extra menu --extra plugins --with pytest pytest
 ```
 
-`build_system/pyforge/` never imports or paths outside itself; it's `git subtree split
---prefix=build_system/pyforge`-ready.
+The package never imports or paths outside itself, and its tests use a dummy plugin, never the
+Oryx plugin in `build_system/oryx/`.
