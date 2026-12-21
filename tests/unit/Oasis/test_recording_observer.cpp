@@ -1,6 +1,8 @@
 #include "doctest.h"
 
 #include "Oasis/Core/RecordingObserver.h"
+#include "Oryx/Dashboard/Feed/ReplayLog.h"
+#include "Oryx/Dashboard/Feed/ReplayPosition.h"
 #include "unit/Dashboard/RecordedGame.h"
 #include "unit/Dashboard/ReplayTestSupport.h"
 

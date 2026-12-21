@@ -28,7 +28,9 @@ struct PanelFrame
 class Workbench : public IWorkbench
 {
 public:
-    explicit Workbench(std::string name, const WorkbenchOptions& options = {});
+    explicit Workbench(std::string name);
+    // A separate overload instead of a `= {}` default: GCC 13 cannot convert `{}` to WorkbenchOptions in a default argument here.
+    Workbench(std::string name, const WorkbenchOptions& options);
     ~Workbench() override;
 
     [[nodiscard]] std::string_view name() const override { return m_name; }
