@@ -502,7 +502,7 @@ void OasisLayer::build()
     bottom.anchor = oryx::gui::AreaAnchor::Bottom;
     if (oryx::gui::AreaScope bar("status_area", bottom); bar)
     {
-        oryx::gui::RowScope row("status", { .width = oryx::grow(), .height = oryx::fixed(oryx::gui::theme().bar_height), .align = oryx::Align::Centre, .gap = 12.0f });
+        oryx::gui::RowScope row("status", { .width = oryx::grow(), .height = oryx::fixed(oryx::gui::theme().bar_height), .gap = 12.0f, .align = oryx::Align::Centre });
         chrome.workbenches.status();
         if (chrome.recorder->recording())
         {
