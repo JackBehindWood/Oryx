@@ -51,7 +51,7 @@ void PresentedGraphicsBoard2D::refresh_text(const BoardScene& scene)
     m_headline.clear();
     m_status_variant = {};
     m_headline_variant = {};
-    const bool hot_seat = seat == k_all_seats;
+    const bool hot_seat = seat < 0;
     if (terminal)
     {
         m_headline_variant = winner < 0 ? "draw" : (hot_seat || winner == seat) ? "win" : "lose";

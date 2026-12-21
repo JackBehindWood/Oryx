@@ -12,6 +12,13 @@ assets:
 #   slangc: tools/slangc   # relative to this file; OX_SLANGC overrides it
 graphics:
   vsync: true
+replay:
+  dir: replays   # relative to this file: File > Start Recording saves here and File > Open Replay lists it
+  window: 4096   # decisions kept in memory; a longer log streams through
+  max_records: 10000000
+  rate: 2   # decisions per second at 1x
+  speed: 1
+  loop: off   # off | log | match
 gui:
   docking: true   # false: no dock chrome, no layout file; the board fills the window
   layout_file: oasis-layout.yaml   # relative to this file, created on the first layout change; holds the dock layout and the workbenches' saved state; empty ("") keeps the layout in memory only

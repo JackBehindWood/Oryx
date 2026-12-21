@@ -35,6 +35,14 @@ public:
         }
     }
 
+    void on_undo() override
+    {
+        for (IDecisionObserver* target : m_targets)
+        {
+            target->on_undo();
+        }
+    }
+
 private:
     std::vector<IDecisionObserver*> m_targets;
 };

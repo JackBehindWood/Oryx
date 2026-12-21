@@ -14,6 +14,7 @@ struct Options
     std::string simulate;
     std::string rhi;
     std::string record;
+    std::string replay;
 };
 
 enum class LaunchMode
@@ -30,7 +31,7 @@ struct LaunchPlan
     std::string game;
 };
 
-// The one place that decides how Oasis starts: --simulate wins, then a window when graphics are built and wanted and the game has a graphics board. False means exit.
+// The one place that decides how Oasis starts: --replay refuses --simulate, a missing file and a terminal; --simulate wins, then a window when graphics are built and wanted and the game has a graphics board. False means exit.
 [[nodiscard]] bool plan_launch(const Options& options, bool graphics_built, LaunchPlan& out_plan);
 
 // Oasis' own options; --game and --opponent come from the Board contributor.

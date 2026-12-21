@@ -274,12 +274,34 @@ TEST_CASE("playing past the end pauses, restarts from the end on play, and loops
     CHECK(player.playhead == 0);
     CHECK(player.playing);
 
-    player.loop = true;
+    player.loop = ReplayLoop::Log;
     replay_tick(player, 100.0);
     CHECK(player.playing);
     CHECK(player.playhead == 0);
     replay_tick(player, 3.0);
     CHECK(player.playhead == 3);
+}
+
+TEST_CASE("match loop wraps inside the match that is playing")
+{
+    Rig rig(synthetic_log(3, 4));
+    ReplayPlayer& player = rig.player;
+    player.rate = 1.0;
+    player.loop = ReplayLoop::Match;
+
+    replay_seek(player, 5);
+    replay_play(player);
+    replay_tick(player, 2.0);
+    CHECK(player.playhead == 7);
+    replay_tick(player, 1.0);
+    CHECK(player.playhead == 4);
+    CHECK(player.playing);
+    replay_tick(player, 2.0);
+    CHECK(player.playhead == 6);
+
+    replay_seek(player, 11);
+    replay_tick(player, 1.0);
+    CHECK(player.playhead == 8);
 }
 
 TEST_CASE("real-time playback follows the recorded times and dwells on the last decision")

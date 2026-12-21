@@ -339,3 +339,14 @@ TEST_CASE("ReplayLog read is allocation free once open")
     }
     CHECK(memory_delta(before, all_allocations()).allocation_count == 0);
 }
+
+TEST_CASE("ReplayLog counts a number outside double's range as a malformed line, whichever parser the toolchain has")
+{
+    const std::string over = R"({"kind":"decision","match":0,"ply":0,"player":0,"chosen":1,"chosen_label":"a","scores":[{"action":1,"label":"a","value":1e400}],"extra":{},"tree":[]})";
+    const std::string under = R"({"kind":"decision","match":0,"ply":1,"player":0,"chosen":1,"chosen_label":"a","scores":[{"action":1,"label":"a","value":1e-400}],"extra":{},"tree":[]})";
+    TempLog file(std::string(header_line()) + "\n" + over + "\n" + under + "\n" + small_decision(0, 2) + "\n");
+    ReplayLog log;
+    log.open(file.path());
+    CHECK(log.malformed_count() == 2);
+    CHECK(log.record_count() == 1);
+}

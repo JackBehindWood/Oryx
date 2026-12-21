@@ -18,6 +18,8 @@ public:
     virtual void on_match_start() {}
     // The match reached a terminal state; no further decisions belong to it.
     virtual void on_match_end(const Outcome& outcome) { (void)outcome; }
+    // The last move of the running match was taken back.
+    virtual void on_undo() {}
 };
 
 } // namespace oryx

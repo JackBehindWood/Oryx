@@ -25,7 +25,10 @@ public:
 
 #ifdef OX_ENABLE_GRAPHICS
     // Builds the windowed chrome around `router`; start_graphics does this once the window and renderer exist, and a test calls it on a layer it never attaches.
-    void use_graphics(oryx::InputRouter& router);
+    // `graphics` is where the boards are frame clients: a replay's board replaces the match's there while it is open (null in a test with no frame loop).
+    void use_graphics(oryx::InputRouter& router, oryx::GraphicsLayer* graphics = nullptr);
+    // Swaps the board a replay shows in and out of the frame loop; between frames only, as GraphicsLayer cannot change its clients mid-frame.
+    void update(double delta_time) override;
     // The board layer the menus switch; it is created after the chrome because it needs the feed.
     void bind(const oryx::BoardLayer& layer);
     // A match's board was created or is being released.
@@ -52,6 +55,8 @@ public:
     void set_dashboard_open(bool open);
     [[nodiscard]] bool switch_pending() const;
     [[nodiscard]] bool console_open() const;
+    // The board a replay is shown on; null while no replay is open or its game has no board.
+    [[nodiscard]] const oryx::IGraphicsBoard* replay_board() const;
     [[nodiscard]] const oryx::AnnotationFlags& annotation_flags() const;
     [[nodiscard]] const oryx::BoardAnnotations& annotations() const;
 #endif
@@ -70,6 +75,8 @@ private:
     void menus();
     void view_menu();
     void claim_input();
+    void sync_replay_board();
+    void push_replay_state();
 
     oryx::UniquePtr<Chrome> m_chrome;
 #endif

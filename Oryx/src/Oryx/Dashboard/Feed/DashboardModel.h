@@ -5,10 +5,14 @@
 namespace oryx
 {
 
+struct ReplayPlayer;
+
 // What the dashboard is looking at; owned by the panel, not the feed, so several surfaces can share one selection.
 struct DashboardModel
 {
     const DashboardFeed* feed = nullptr;
+    // The replay driving the feed, or null while the feed is live.
+    ReplayPlayer* replay = nullptr;
     uint64_t selected_sequence = 0;
     bool follow_latest = true;
     // Set by the host each frame: this view's panel has focus and no text field wants the keys.

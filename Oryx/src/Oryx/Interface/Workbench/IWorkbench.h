@@ -37,6 +37,8 @@ public:
     virtual void menu() = 0;
     virtual void status() = 0;
     virtual void toolbar() = 0;
+    // Once per frame at the top level, outside every panel and menu: where a modal dialog is opened and answered.
+    virtual void overlay() {}
 
     [[nodiscard]] virtual uint32_t command_count() const = 0;
     [[nodiscard]] virtual const CommandInfo& command_info(CommandHandle command) const = 0;

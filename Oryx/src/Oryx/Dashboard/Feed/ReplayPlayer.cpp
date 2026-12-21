@@ -39,19 +39,33 @@ void sync_clock(ReplayPlayer& player)
     player.accumulator = 0.0;
 }
 
-void finish(ReplayPlayer& player)
+uint64_t range_first(const ReplayPlayer& player)
 {
-    if (player.loop)
-    {
-        replay_to_start(player);
-    }
-    else
-    {
-        player.playing = false;
-    }
+    return player.loop == ReplayLoop::Match ? player.log->match_start(player.log->match_of(player.playhead)) : 0;
 }
 
-void tick_real_time(ReplayPlayer& player, uint64_t length)
+uint64_t range_last(const ReplayPlayer& player)
+{
+    if (player.loop != ReplayLoop::Match)
+    {
+        return replay_length(player) - 1;
+    }
+    uint64_t match = player.log->match_of(player.playhead);
+    return match + 1 < player.log->match_count() ? player.log->match_start(match + 1) - 1 : replay_length(player) - 1;
+}
+
+void finish(ReplayPlayer& player)
+{
+    if (player.loop == ReplayLoop::Off)
+    {
+        player.playing = false;
+        return;
+    }
+    replay_seek(player, range_first(player));
+    sync_clock(player);
+}
+
+void tick_real_time(ReplayPlayer& player, uint64_t last)
 {
     constexpr uint64_t k_max_steps_per_tick = 1u << 20;
     double dwell_us = 1e6 / math::max(player.rate, 1e-3);
@@ -59,7 +73,7 @@ void tick_real_time(ReplayPlayer& player, uint64_t length)
     for (uint64_t steps = 0; steps < k_max_steps_per_tick && player.playing; ++steps)
     {
         double current_us = seconds_us(current);
-        if (player.playhead + 1 >= length)
+        if (player.playhead >= last)
         {
             if (player.match_clock_us >= current_us + dwell_us)
             {
@@ -133,6 +147,12 @@ void replay_seek(ReplayPlayer& player, uint64_t index)
     select_record(*player.model, index);
 }
 
+void replay_jump(ReplayPlayer& player, uint64_t index)
+{
+    replay_seek(player, index);
+    sync_clock(player);
+}
+
 void replay_step(ReplayPlayer& player, int64_t delta)
 {
     uint64_t magnitude = delta < 0 ? static_cast<uint64_t>(-(delta + 1)) + 1 : static_cast<uint64_t>(delta);
@@ -191,9 +211,9 @@ void replay_play(ReplayPlayer& player)
     {
         return;
     }
-    if (player.playhead + 1 >= length && !player.loop)
+    if (player.playhead >= range_last(player) && player.loop != ReplayLoop::Log)
     {
-        replay_seek(player, 0);
+        replay_seek(player, range_first(player));
     }
     sync_clock(player);
     player.playing = true;
@@ -232,7 +252,7 @@ void replay_tick(ReplayPlayer& player, double seconds)
     if (player.clock == ReplayClock::RealTime)
     {
         player.match_clock_us += seconds * 1e6 * player.speed;
-        tick_real_time(player, length);
+        tick_real_time(player, range_last(player));
         return;
     }
     player.accumulator += seconds * player.rate * player.speed;
@@ -243,10 +263,10 @@ void replay_tick(ReplayPlayer& player, double seconds)
     }
     player.accumulator -= whole;
     uint64_t steps = whole >= 1e15 ? static_cast<uint64_t>(1e15) : static_cast<uint64_t>(whole);
-    uint64_t remaining = length - 1 - player.playhead;
-    if (steps > remaining)
+    uint64_t last = range_last(player);
+    if (steps > last - player.playhead)
     {
-        replay_seek(player, length - 1);
+        replay_seek(player, last);
         finish(player);
         return;
     }

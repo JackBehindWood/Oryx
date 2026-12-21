@@ -12,6 +12,8 @@ struct DashboardViewPlacement
     gui::DropZone side = gui::DropZone::Right;
     float size = 380.0f;
     bool beside_board = true;
+    // False keeps the panel closed until the host opens it (the replay controls).
+    bool starts_open = true;
 };
 
 // A dashboard pane: draws its body with the active GuiContext; the host owns the header, size and placement.

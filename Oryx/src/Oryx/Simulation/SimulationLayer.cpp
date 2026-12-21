@@ -204,6 +204,10 @@ void SimulationLayer::update(double)
             return;
         }
         m_match->undo();
+        if (m_decision_observer)
+        {
+            m_decision_observer->on_undo();
+        }
         return;
     }
 

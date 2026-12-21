@@ -40,7 +40,7 @@ struct OasisLayer::Chrome
     {
         oryx::ContextScope<oryx::GuiContext> scope(context);
         dashboard = &workbenches.add<oryx::Dashboard>();
-        for (const char* view : { "trace", "decision", "stats", "search" })
+        for (const char* view : { "trace", "decision", "stats", "search", "replay" })
         {
             dashboard->add_view(view);
         }
@@ -60,6 +60,8 @@ struct OasisLayer::Chrome
         console = &workbenches.add<oryx::ConsoleWorkbench>(console_open);
         static_cast<void>(workbenches.add<oryx::SettingsWorkbench>());
         tee.add(dashboard->feed());
+        recorder = oryx::create_unique<RecordingObserver>();
+        tee.add(*recorder);
         observer = oryx::create_unique<SyntheticTreeObserver>(tee);
     }
 
@@ -72,7 +74,16 @@ struct OasisLayer::Chrome
     oryx::UniquePtr<RecordingObserver> recorder;
     oryx::UniquePtr<SyntheticTreeObserver> observer;
     SwitchState switching;
+    std::string pending_replay;
     const oryx::BoardLayer* board = nullptr;
+    oryx::GraphicsLayer* graphics = nullptr;
+    // The match's own board is a frame client only while no replay is open.
+    oryx::IGraphicsBoard* live_board = nullptr;
+    bool live_attached = false;
+    oryx::UniquePtr<oryx::IGraphicsBoard> replay_board;
+    std::string replay_board_game;
+    bool replay_board_tried = false;
+    uint64_t pushed_revision = std::numeric_limits<uint64_t>::max();
     oryx::Vec2f window{ 0.0f, 0.0f };
     bool console_open = false;
 };
@@ -163,7 +174,7 @@ bool OasisLayer::start_graphics([[maybe_unused]] const LaunchPlan& plan)
 
     oryx::GraphicsLayer& graphics = app.push_overlay<oryx::GraphicsLayer>();
     app.push_layer<oryx::SimulationLayer>();
-    use_graphics(graphics.router());
+    use_graphics(graphics.router(), &graphics);
     graphics.add_client(*this, { oryx::FramePhase::Interface });
     oryx::BoardFactory create_board = [&graphics, this](const std::string& game, oryx::PlayerId seat) -> oryx::SharedPtr<oryx::IBoard>
     {
@@ -193,14 +204,22 @@ bool OasisLayer::start_graphics([[maybe_unused]] const LaunchPlan& plan)
 
 #ifdef OX_ENABLE_GRAPHICS
 
-void OasisLayer::use_graphics(oryx::InputRouter& router)
+void OasisLayer::use_graphics(oryx::InputRouter& router, oryx::GraphicsLayer* graphics)
 {
     m_chrome = oryx::create_unique<Chrome>(router);
+    m_chrome->graphics = graphics;
     if (!m_options.record.empty())
     {
-        m_chrome->recorder = oryx::create_unique<RecordingObserver>(m_options.record);
-        m_chrome->tee.add(*m_chrome->recorder);
+        try
+        {
+            m_chrome->recorder->start(m_options.record);
+        }
+        catch (const oryx::Error& error)
+        {
+            error.log();
+        }
     }
+    m_chrome->pending_replay = m_options.replay;
 }
 
 void OasisLayer::bind(const oryx::BoardLayer& layer)
@@ -213,12 +232,11 @@ void OasisLayer::board_created(oryx::IGraphicsBoard& board, const std::string& g
 {
     if (m_chrome != nullptr)
     {
+        m_chrome->live_board = &board;
+        m_chrome->live_attached = true;
         m_chrome->dashboard->board_created(board, game);
-        if (m_chrome->recorder != nullptr)
-        {
-            m_chrome->recorder->begin_game(game, oryx::make_presenter_describer(game));
-            m_chrome->recorder->set_opponent(m_chrome->board != nullptr ? m_chrome->board->opponent_name() : m_options.opponent);
-        }
+        m_chrome->recorder->begin_game(game, oryx::make_presenter_describer(game));
+        m_chrome->recorder->set_opponent(m_chrome->board != nullptr ? m_chrome->board->opponent_name() : m_options.opponent);
     }
 }
 
@@ -226,6 +244,11 @@ void OasisLayer::board_released(oryx::IGraphicsBoard& board)
 {
     if (m_chrome != nullptr)
     {
+        if (m_chrome->live_board == &board)
+        {
+            m_chrome->live_board = nullptr;
+            m_chrome->live_attached = false;
+        }
         m_chrome->dashboard->board_released(board);
     }
 }
@@ -289,6 +312,11 @@ bool OasisLayer::console_open() const
     return m_chrome->console_open;
 }
 
+const oryx::IGraphicsBoard* OasisLayer::replay_board() const
+{
+    return m_chrome->replay_board.get();
+}
+
 const oryx::AnnotationFlags& OasisLayer::annotation_flags() const
 {
     return m_chrome->dashboard->annotation_flags();
@@ -342,12 +370,95 @@ void OasisLayer::run(const oryx::ImInput& input)
         m_chrome->context.abort_frame();
         throw;
     }
+    push_replay_state();
     const oryx::Rect board = oryx::gui::viewport_rect(oryx::k_viewport_panel);
     if (!oryx::is_empty(board))
     {
         m_chrome->router.set_view(oryx::k_main_view, oryx::ViewRegion{ board.min, board.size });
     }
     claim_input();
+}
+
+void OasisLayer::update(double)
+{
+    if (m_chrome != nullptr)
+    {
+        sync_replay_board();
+        push_replay_state();
+    }
+}
+
+void OasisLayer::sync_replay_board()
+{
+    Chrome& chrome = *m_chrome;
+    const bool replaying = chrome.dashboard->replaying();
+    if (replaying && chrome.recorder->recording())
+    {
+        chrome.recorder->stop();
+    }
+    if (replaying && chrome.replay_board != nullptr && chrome.replay_board_game != chrome.dashboard->replay_game())
+    {
+        if (chrome.graphics != nullptr)
+        {
+            chrome.graphics->remove_client(*chrome.replay_board);
+        }
+        chrome.dashboard->set_replay_board(nullptr);
+        chrome.replay_board.reset();
+        chrome.replay_board_tried = false;
+    }
+    if (replaying && chrome.replay_board == nullptr && !chrome.replay_board_tried)
+    {
+        chrome.replay_board_tried = true;
+        chrome.replay_board = oryx::create_graphics_board(chrome.dashboard->replay_game(), oryx::k_spectator);
+        chrome.dashboard->set_replay_board_error(chrome.replay_board == nullptr ? "No board for '" + chrome.dashboard->replay_game() + "'; views only" : std::string());
+        if (chrome.replay_board != nullptr)
+        {
+            chrome.replay_board_game = chrome.dashboard->replay_game();
+            chrome.pushed_revision = std::numeric_limits<uint64_t>::max();
+            if (chrome.graphics != nullptr)
+            {
+                chrome.graphics->add_client(*chrome.replay_board);
+            }
+            chrome.dashboard->set_replay_board(chrome.replay_board.get());
+        }
+    }
+    if (!replaying && chrome.replay_board != nullptr)
+    {
+        if (chrome.graphics != nullptr)
+        {
+            chrome.graphics->remove_client(*chrome.replay_board);
+        }
+        chrome.dashboard->set_replay_board(nullptr);
+        chrome.replay_board.reset();
+    }
+    if (!replaying)
+    {
+        chrome.replay_board_tried = false;
+    }
+    const bool live_wanted = !replaying || chrome.replay_board == nullptr;
+    if (chrome.live_board != nullptr && chrome.graphics != nullptr && chrome.live_attached != live_wanted)
+    {
+        if (live_wanted)
+        {
+            chrome.graphics->add_client(*chrome.live_board);
+        }
+        else
+        {
+            chrome.graphics->remove_client(*chrome.live_board);
+        }
+        chrome.live_attached = live_wanted;
+    }
+}
+
+void OasisLayer::push_replay_state()
+{
+    Chrome& chrome = *m_chrome;
+    const oryx::IState* state = chrome.dashboard->replay_state();
+    if (chrome.replay_board != nullptr && state != nullptr && chrome.dashboard->replay_revision() != chrome.pushed_revision)
+    {
+        chrome.pushed_revision = chrome.dashboard->replay_revision();
+        chrome.replay_board->on_turn(*state);
+    }
 }
 
 void OasisLayer::claim_input()
@@ -377,6 +488,10 @@ void OasisLayer::build()
 {
     Chrome& chrome = *m_chrome;
     chrome.workbenches.update(oryx::WorkbenchFrame{ chrome.context.input().delta_time, oryx::gui::io().frame });
+    if (!chrome.pending_replay.empty())
+    {
+        static_cast<void>(chrome.dashboard->open_replay(std::exchange(chrome.pending_replay, std::string())));
+    }
     oryx::gui::AreaOptions top;
     top.anchor = oryx::gui::AreaAnchor::Top;
     if (oryx::gui::AreaScope bar("menu_area", top); bar)
@@ -389,6 +504,10 @@ void OasisLayer::build()
     {
         oryx::gui::RowScope row("status", { .width = oryx::grow(), .height = oryx::fixed(oryx::gui::theme().bar_height), .align = oryx::Align::Centre, .gap = 12.0f });
         chrome.workbenches.status();
+        if (chrome.recorder->recording())
+        {
+            oryx::gui::label(oryx::gui::context().arena().format("Recording %s", std::filesystem::path(chrome.recorder->target()).filename().string().c_str()));
+        }
     }
     oryx::gui::AreaOptions drawer;
     drawer.anchor = oryx::gui::AreaAnchor::Bottom;
@@ -415,6 +534,7 @@ void OasisLayer::build()
     }
     chrome.workbenches.overlay();
     answer_switch(chrome.switching, chrome.dashboard->feed());
+    answer_record(chrome.switching, *chrome.recorder, chrome.board, chrome.dashboard->feed());
     oryx::gui::show_toasts();
 }
 
@@ -422,8 +542,10 @@ void OasisLayer::menus()
 {
     Chrome& chrome = *m_chrome;
     oryx::gui::begin_menu_bar("menu");
-    game_menu(chrome.switching, chrome.board, chrome.dashboard->feed());
-    opponent_menu(chrome.switching, chrome.board, chrome.dashboard->feed());
+    const bool replaying = chrome.dashboard->replaying();
+    file_menu(*chrome.dashboard, *chrome.recorder, chrome.switching, chrome.board);
+    game_menu(chrome.switching, chrome.board, chrome.dashboard->feed(), replaying);
+    opponent_menu(chrome.switching, chrome.board, chrome.dashboard->feed(), replaying);
     view_menu();
     chrome.workbenches.window_menu();
     if (oryx::gui::begin_menu("Help"))

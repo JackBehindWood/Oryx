@@ -1,6 +1,7 @@
 #include "doctest.h"
 
 #include "Oryx.h"
+#include "unit/Dashboard/ReplayTestSupport.h"
 #include "unit/Game/DummyGame.h"
 #include "unit/Interface/support/GuiFixture.h"
 #include "unit/MemoryTestSupport.h"
@@ -35,6 +36,7 @@ struct DashboardRig
                 workbenches.update(WorkbenchFrame{ 1.0f / 60.0f, 0 });
                 gui::PanelHostScope host;
                 workbenches.draw();
+                workbenches.overlay();
             }));
     }
 
@@ -235,3 +237,250 @@ TEST_CASE("dashboard workbench: the trace splitter still grows the panel with th
     CHECK(drag_trace_splitter(true) > 0.0f);
 }
 #endif
+
+TEST_CASE("dashboard replay: a bad path is reported in the status line and never thrown")
+{
+    DashboardRig rig({ "replay", "probabilities" });
+    rig.frames();
+    rig.add_decision();
+    bool opened = true;
+    CHECK_NOTHROW(opened = rig.dashboard->open_replay("/no/such/oryx-log.jsonl"));
+    CHECK_FALSE(opened);
+    CHECK_FALSE(rig.dashboard->replay_status().empty());
+    CHECK_FALSE(rig.dashboard->replaying());
+    CHECK_FALSE(rig.dashboard->feed().replay_sourced());
+    CHECK(rig.dashboard->feed().size() == 1);
+    CHECK_FALSE(gui::is_panel_open("dashboard/replay"));
+
+    TempLog headless("not a trace\n");
+    CHECK_FALSE(rig.dashboard->open_replay(headless.path()));
+    CHECK_FALSE(rig.dashboard->replaying());
+}
+
+TEST_CASE("dashboard replay: opening shows the log and its panel, closing restores the live feed")
+{
+    DashboardRig rig({ "replay", "trace" });
+    rig.frames();
+    CHECK_FALSE(gui::is_panel_open("dashboard/replay"));
+    rig.add_decision();
+    rig.dashboard->model().follow_latest = true;
+    const int32_t live_capacity = static_cast<int32_t>(rig.dashboard->feed().capacity());
+
+    TempLog log(synthetic_log(2, 3));
+    REQUIRE(rig.dashboard->open_replay("  \"" + log.path() + "\" "));
+    rig.frames();
+    CHECK(rig.dashboard->replaying());
+    CHECK(rig.dashboard->feed().replay_sourced());
+    CHECK(rig.dashboard->feed().size() == 6);
+    CHECK(rig.dashboard->model().replay == &rig.dashboard->player());
+    CHECK(gui::is_panel_open("dashboard/replay"));
+    CHECK(rig.dashboard->replay_status().empty());
+    CHECK(rig.dashboard->command_info(CommandHandle{ 1 }).enabled);
+
+    rig.add_decision();
+    CHECK(rig.dashboard->feed().size() == 6);
+
+    rig.dashboard->close_replay();
+    rig.frames();
+    CHECK_FALSE(rig.dashboard->replaying());
+    CHECK_FALSE(rig.dashboard->feed().replay_sourced());
+    CHECK(rig.dashboard->model().replay == nullptr);
+    CHECK(static_cast<int32_t>(rig.dashboard->feed().capacity()) == live_capacity);
+    CHECK(rig.dashboard->feed().size() == 0);
+    CHECK(rig.dashboard->model().follow_latest);
+    CHECK_FALSE(gui::is_panel_open("dashboard/replay"));
+    CHECK_FALSE(rig.dashboard->command_info(CommandHandle{ 1 }).enabled);
+    rig.add_decision();
+    CHECK(rig.dashboard->feed().size() == 1);
+}
+
+TEST_CASE("dashboard replay: a log that fails to open leaves the replay already open alone")
+{
+    DashboardRig rig({ "replay" });
+    rig.frames();
+    TempLog log(synthetic_log(1, 5));
+    REQUIRE(rig.dashboard->open_replay(log.path()));
+    replay_seek(rig.dashboard->player(), 3);
+    CHECK_FALSE(rig.dashboard->open_replay("/no/such/oryx-log.jsonl"));
+    CHECK(rig.dashboard->replaying());
+    CHECK(rig.dashboard->player().playhead == 3);
+    CHECK(rig.dashboard->feed().size() == 5);
+
+    TempLog other(synthetic_log(1, 2));
+    REQUIRE(rig.dashboard->open_replay(other.path()));
+    CHECK(rig.dashboard->feed().size() == 2);
+    CHECK(rig.dashboard->player().playhead == 0);
+}
+
+TEST_CASE("dashboard replay: the commands open a path given to them, ask for one otherwise, and close")
+{
+    DashboardRig rig({ "replay" });
+    rig.frames();
+    TempLog log(synthetic_log(1, 3));
+    const std::string log_path = log.path();
+    const std::string_view path[] = { log_path };
+    rig.dashboard->command(CommandHandle{ 0 }, CommandArgs{ path, 1 });
+    CHECK(rig.dashboard->replaying());
+    rig.dashboard->command(CommandHandle{ 1 }, CommandArgs{});
+    CHECK_FALSE(rig.dashboard->replaying());
+
+    rig.dashboard->command(CommandHandle{ 0 }, CommandArgs{});
+    rig.frames();
+    CHECK(rig.f.find_text("Open replay") != nullptr);
+    CHECK_FALSE(rig.dashboard->replaying());
+}
+
+TEST_CASE("dashboard replay: playback advances with the frame time")
+{
+    DashboardRig rig({ "replay" });
+    rig.frames();
+    TempLog log(synthetic_log(1, 30));
+    REQUIRE(rig.dashboard->open_replay(log.path()));
+    rig.dashboard->player().rate = 60.0;
+    replay_play(rig.dashboard->player());
+    rig.frames(10);
+    CHECK(rig.dashboard->player().playhead >= 5);
+    CHECK(rig.dashboard->model().selected_sequence == rig.dashboard->player().playhead);
+}
+
+namespace
+{
+
+struct ReplayDirScope
+{
+    ReplayDirScope()
+    {
+        dir = std::filesystem::temp_directory_path() / ("oryx-dashboard-replays-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::filesystem::create_directories(dir);
+        saved = settings_of<ReplaySettings>();
+        update_settings<ReplaySettings>([this](ReplaySettings& settings) { settings.dir = dir; });
+    }
+    ~ReplayDirScope()
+    {
+        update_settings<ReplaySettings>([this](ReplaySettings& settings) { settings = saved; });
+        std::filesystem::remove_all(dir);
+    }
+
+    void write(const std::string& name, const std::string& content) const { std::ofstream(dir / name) << content; }
+
+    std::filesystem::path dir;
+    ReplaySettings saved;
+};
+
+} // namespace
+
+TEST_CASE("dashboard replay: the open dialog lists recordings and a click opens one")
+{
+    ReplayDirScope scope;
+    scope.write("first-game.jsonl", synthetic_log(1, 3));
+    DashboardRig rig({ "replay" });
+    rig.frames();
+    rig.dashboard->prompt_open_replay();
+    rig.frames();
+    const LayoutNode* row = rig.f.find_text("first-game.jsonl");
+    REQUIRE(row != nullptr);
+    rig.f.driver.click(rect_centre(row->rect), rig.f.frame_of(
+        [&rig]
+        {
+            rig.workbenches.update(WorkbenchFrame{ 1.0f / 60.0f, 0 });
+            gui::PanelHostScope host;
+            rig.workbenches.draw();
+            rig.workbenches.overlay();
+        }));
+    CHECK(rig.dashboard->replaying());
+    CHECK(rig.dashboard->feed().size() == 3);
+}
+
+TEST_CASE("dashboard replay: the open dialog keeps its width however long the folder or the error is")
+{
+    ReplayDirScope scope;
+    const std::filesystem::path deep = scope.dir / std::string(220, 'd');
+    std::filesystem::create_directories(deep);
+    update_settings<ReplaySettings>([&deep](ReplaySettings& settings) { settings.dir = deep; });
+    DashboardRig rig({ "replay" });
+    rig.frames();
+    rig.dashboard->prompt_open_replay();
+    rig.frames();
+    const LayoutNode* title = rig.f.find_text("Open replay");
+    const LayoutNode* cancel = rig.f.find_text("Cancel");
+    REQUIRE(title != nullptr);
+    REQUIRE(cancel != nullptr);
+    CHECK(cancel->rect.min[0] + cancel->rect.size[0] - title->rect.min[0] <= 480.0f);
+}
+
+TEST_CASE("dashboard replay: deleting a recording asks first, removes the file and closes it when open")
+{
+    ReplayDirScope scope;
+    scope.write("gone.jsonl", synthetic_log(1, 2));
+    scope.write("kept.jsonl", synthetic_log(1, 2));
+    DashboardRig rig({ "replay" });
+    rig.frames();
+    REQUIRE(rig.dashboard->open_replay((scope.dir / "gone.jsonl").string()));
+    rig.dashboard->prompt_open_replay();
+    rig.frames();
+    const auto click = [&rig](const LayoutNode* node)
+    {
+        REQUIRE(node != nullptr);
+        rig.f.driver.click(rect_centre(node->rect), rig.f.frame_of(
+            [&rig]
+            {
+                rig.workbenches.update(WorkbenchFrame{ 1.0f / 60.0f, 0 });
+                gui::PanelHostScope host;
+                rig.workbenches.draw();
+                rig.workbenches.overlay();
+            }));
+    };
+    const LayoutNode* row = rig.f.find_text("gone.jsonl");
+    REQUIRE(row != nullptr);
+    const LayoutNode* cross = nullptr;
+    for (uint32_t nth = 0; rig.f.find_icon(Icon::Cross, nth) != nullptr; ++nth)
+    {
+        const LayoutNode* candidate = rig.f.find_icon(Icon::Cross, nth);
+        if (math::abs(rect_centre(candidate->rect)[1] - rect_centre(row->rect)[1]) < 8.0f)
+        {
+            cross = candidate;
+        }
+    }
+    REQUIRE(cross != nullptr);
+    click(cross);
+    rig.frames(2);
+    CHECK(std::filesystem::exists(scope.dir / "gone.jsonl"));
+    CHECK(std::filesystem::exists(scope.dir / "kept.jsonl"));
+    click(rig.f.find_text("Delete"));
+    rig.frames(2);
+    CHECK_FALSE(std::filesystem::exists(scope.dir / "gone.jsonl"));
+    CHECK(std::filesystem::exists(scope.dir / "kept.jsonl"));
+    CHECK_FALSE(rig.dashboard->replaying());
+}
+
+TEST_CASE("dashboard replay: the transport commands act only while replaying")
+{
+    DashboardRig rig({ "replay" });
+    rig.frames();
+    const auto run = [&rig](uint32_t index) { rig.dashboard->command(CommandHandle{ index }, CommandArgs{}); };
+    CHECK_FALSE(rig.dashboard->command_info(CommandHandle{ 2 }).enabled);
+    run(2);
+    CHECK_FALSE(rig.dashboard->replaying());
+
+    TempLog log(synthetic_log(2, 3));
+    REQUIRE(rig.dashboard->open_replay(log.path()));
+    rig.frames();
+    CHECK(rig.dashboard->command_info(CommandHandle{ 2 }).enabled);
+    ReplayPlayer& player = rig.dashboard->player();
+    run(4);
+    CHECK(player.playhead == 1);
+    run(6);
+    CHECK(player.playhead == 3);
+    run(8);
+    CHECK(player.playhead == 5);
+    run(5);
+    CHECK(player.playhead == 3);
+    run(3);
+    CHECK(player.playhead == 2);
+    run(7);
+    CHECK(player.playhead == 0);
+    run(2);
+    CHECK(player.playing);
+    run(2);
+    CHECK_FALSE(player.playing);
+}

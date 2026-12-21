@@ -99,7 +99,18 @@ JsonLinesWriter::JsonLinesWriter(std::ostream& out, TraceOptions options)
     {
         m_out << (i == 0 ? "" : ",") << quoted(header.players[i]);
     }
-    m_out << "],\"seed\":" << std::to_string(header.seed) << ",\"build\":" << quoted(header.build) << "}\n";
+    m_out << "],\"seed\":" << std::to_string(header.seed) << ",\"build\":" << quoted(header.build);
+    if (!header.prefix.empty())
+    {
+        m_out << ",\"prefix\":[";
+        for (size_t i = 0; i < header.prefix.size(); ++i)
+        {
+            m_out << (i == 0 ? "" : ",") << std::to_string(header.prefix[i]);
+        }
+        m_out << "]";
+    }
+    m_out << "}\n";
+    m_ply = static_cast<int32_t>(header.prefix.size());
 }
 
 void JsonLinesWriter::on_match_start()

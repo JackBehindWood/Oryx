@@ -15,6 +15,7 @@ constexpr size_t k_read_chunk = 2048;
 constexpr size_t k_index_block = 64 * 1024;
 // A metric needs at least `"k":1,` so this many fit in one line.
 constexpr size_t k_min_metric_bytes = 6;
+constexpr size_t k_max_prefix = 65536;
 
 enum class LineKind : uint8_t
 {
@@ -61,8 +62,10 @@ bool convert(std::string_view token, double& value)
 #else
     // The line buffer is NUL-terminated, so strtod stops at the token's end.
     char* parsed_end = nullptr;
+    errno = 0;
     value = std::strtod(token.data(), &parsed_end);
-    return !token.empty() && parsed_end == token.data() + token.size() && std::isfinite(value);
+    // from_chars rejects underflow as out of range too, so both paths accept the same numbers.
+    return !token.empty() && parsed_end == token.data() + token.size() && errno != ERANGE && std::isfinite(value);
 #endif
 }
 
@@ -215,6 +218,10 @@ private:
             if (key == "params")
             {
                 return parse_params(header->params);
+            }
+            if (key == "prefix")
+            {
+                return parse_prefix(header->prefix);
             }
         }
         return skip_value();
@@ -619,6 +626,34 @@ private:
             {
                 spaces[count++] = value;
             }
+        }
+    }
+
+    bool parse_prefix(std::vector<ActionId>& prefix)
+    {
+        if (!open_container('['))
+        {
+            return false;
+        }
+        bool first = true;
+        for (;;)
+        {
+            Next next = next_item(first, ']');
+            first = false;
+            if (next == Next::End)
+            {
+                return true;
+            }
+            uint32_t value = 0;
+            if (next == Next::Error || !parse_int(value))
+            {
+                return false;
+            }
+            if (prefix.size() >= k_max_prefix)
+            {
+                return false;
+            }
+            prefix.push_back(value);
         }
     }
 

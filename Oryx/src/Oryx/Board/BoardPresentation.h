@@ -7,6 +7,8 @@ namespace oryx
 
 // The seat a board plays for in hot-seat games: every seat, each shown from its own side on its turn.
 constexpr PlayerId k_all_seats = -1;
+// A board that only shows: every mover's view, no moves accepted (a replay).
+constexpr PlayerId k_spectator = -2;
 
 // What every presented front end shares, kept apart from how it draws or reads input: the current view, what the last move changed,
 // and the move being built. Front ends own one and feed it each turn.

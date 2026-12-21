@@ -23,6 +23,7 @@ struct ReplayHeader
     std::vector<std::string> players;
     uint64_t seed = 0;
     std::string build;
+    std::vector<ActionId> prefix;
 };
 
 struct ReplayStringHash

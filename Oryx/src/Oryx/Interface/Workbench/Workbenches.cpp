@@ -106,6 +106,10 @@ void Workbenches::open_palette()
 
 void Workbenches::overlay()
 {
+    for (const UniquePtr<IWorkbench>& workbench : m_items)
+    {
+        workbench->overlay();
+    }
     const int32_t chosen = m_palette.draw();
     if (chosen < 0)
     {

@@ -1,6 +1,7 @@
 #include "doctest.h"
 
 #include "unit/Board/BoardTestSupport.h"
+#include "unit/Dashboard/ReplayTestSupport.h"
 
 #include "Oasis/Core/Options.h"
 #include "Oasis/Game/HexapawnPresenter.h"
@@ -113,6 +114,39 @@ TEST_CASE("read_options takes Oasis' own and the board options from parsed argum
     CHECK(options.simulate == "a,b,2");
     CHECK(options.rhi == "null");
     CHECK_THROWS_AS(oryx::CommandLine::global().parse(std::vector<std::string>{ "--unknown" }), oryx::Error);
+}
+
+TEST_CASE("read_options takes --replay")
+{
+    oryx::ParsedArgs parsed = oryx::CommandLine::global().parse(std::vector<std::string>{ "--replay=log.jsonl" });
+    CHECK(read_options(parsed).replay == "log.jsonl");
+    CHECK(read_options(oryx::CommandLine::global().parse(std::vector<std::string>{})).replay.empty());
+}
+
+TEST_CASE("plan_launch refuses --replay with --simulate, without a file, and without a window")
+{
+    oryx::test::TempLog log(oryx::test::synthetic_log(1, 2));
+    Options options;
+    LaunchPlan plan;
+
+    options.replay = log.path();
+    options.simulate = "random,random,1";
+    CHECK_FALSE(plan_launch(options, true, plan));
+
+    options.simulate.clear();
+    options.replay = log.path() + ".missing";
+    CHECK_FALSE(plan_launch(options, true, plan));
+
+    options.replay = log.path();
+    options.headless = true;
+    CHECK_FALSE(plan_launch(options, true, plan));
+    options.headless = false;
+    CHECK_FALSE(plan_launch(options, false, plan));
+
+#ifdef OX_ENABLE_GRAPHICS
+    CHECK(plan_launch(options, true, plan));
+    CHECK(plan.mode == LaunchMode::Graphical);
+#endif
 }
 
 TEST_CASE("--dashboard and --no-dashboard are gone: the dashboard is always part of the windowed Oasis")

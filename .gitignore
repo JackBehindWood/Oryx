@@ -117,3 +117,6 @@ gui-layout.yaml
 oasis-layout.yaml
 oryx.local.yaml
 oryx.local.yaml.tmp
+
+# Replay recordings (Oasis File > Record)
+Oasis/replays/

@@ -19,6 +19,8 @@ public:
 
     void on_decision(const oryx::IState& state, const oryx::Decision& decision) override;
     void on_match_start() override { m_target.on_match_start(); }
+    void on_match_end(const oryx::Outcome& outcome) override { m_target.on_match_end(outcome); }
+    void on_undo() override { m_target.on_undo(); }
 
 private:
     oryx::IDecisionObserver& m_target;

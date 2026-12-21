@@ -70,6 +70,39 @@ void draw_icon(DrawList& list, const Rect& box, Icon icon, const Colour& colour,
             stroke(-quarter * 0.2f, 0.0f, -half, quarter);
             stroke(quarter * 0.4f, half * 0.6f, half, half * 0.6f);
             break;
+        case Icon::Play:
+            stroke(-quarter, -half, -quarter, half);
+            stroke(-quarter, -half, half, 0.0f);
+            stroke(-quarter, half, half, 0.0f);
+            break;
+        case Icon::Pause:
+            stroke(-quarter * 0.9f, -half, -quarter * 0.9f, half);
+            stroke(quarter * 0.9f, -half, quarter * 0.9f, half);
+            break;
+        case Icon::SkipStart:
+            stroke(-half * 0.8f, -half, -half * 0.8f, half);
+            stroke(half * 0.8f, -half, -half * 0.3f, 0.0f);
+            stroke(-half * 0.3f, 0.0f, half * 0.8f, half);
+            break;
+        case Icon::SkipEnd:
+            stroke(half * 0.8f, -half, half * 0.8f, half);
+            stroke(-half * 0.8f, -half, half * 0.3f, 0.0f);
+            stroke(half * 0.3f, 0.0f, -half * 0.8f, half);
+            break;
+        case Icon::DoubleLeft:
+            for (const float shift : { -quarter * 0.9f, quarter * 0.9f })
+            {
+                stroke(quarter * 0.6f + shift, -half, -quarter * 0.6f + shift, 0.0f);
+                stroke(-quarter * 0.6f + shift, 0.0f, quarter * 0.6f + shift, half);
+            }
+            break;
+        case Icon::DoubleRight:
+            for (const float shift : { -quarter * 0.9f, quarter * 0.9f })
+            {
+                stroke(-quarter * 0.6f + shift, -half, quarter * 0.6f + shift, 0.0f);
+                stroke(quarter * 0.6f + shift, 0.0f, -quarter * 0.6f + shift, half);
+            }
+            break;
         case Icon::Target:
         {
             constexpr uint32_t k_ring_segments = 14;

@@ -8,6 +8,8 @@
 #include "NullWindow.h"
 #include "Oasis/Core/OasisLayer.h"
 #include "Oryx/Renderer/RendererContext.h"
+#include "unit/Dashboard/RecordedGame.h"
+#include "unit/Dashboard/ReplayTestSupport.h"
 #include "unit/MemoryTestSupport.h"
 #include "unit/Renderer/FakeFontSource.h"
 
@@ -85,7 +87,7 @@ struct ShellRig
 {
     LayoutFile layout_file;
 
-    ShellRig(const std::string& game, const std::string& opponent, const std::string& layout_text = std::string())
+    ShellRig(const std::string& game, const std::string& opponent, const std::string& layout_text = std::string(), const std::string& replay = std::string())
         : renderer(RHIBackend::Null)
         , app({ 0, nullptr })
     {
@@ -96,8 +98,10 @@ struct ShellRig
         window = static_cast<NullWindow*>(&app.adopt_window(create_unique<NullWindow>(WindowDesc{ "Test", static_cast<int32_t>(k_window[0]), static_cast<int32_t>(k_window[1]) })));
         graphics = &app.push_overlay<GraphicsLayer>();
         simulation = &app.push_layer<SimulationLayer>();
-        shell = create_unique<oasis::OasisLayer>(oasis::Options{});
-        shell->use_graphics(graphics->router());
+        oasis::Options options;
+        options.replay = replay;
+        shell = create_unique<oasis::OasisLayer>(options);
+        shell->use_graphics(graphics->router(), graphics);
         graphics->add_client(*shell, { FramePhase::Interface });
         BoardFactory factory = [this](const std::string& name, PlayerId seat) -> SharedPtr<IBoard>
         {
@@ -115,7 +119,7 @@ struct ShellRig
             }
             graphics->remove_client(dynamic_cast<IGraphicsBoard&>(released));
         };
-        layer = &app.push_layer<BoardLayer>(BoardLayerDesc{ game, opponent, factory, false, release, &shell->feed() });
+        layer = &app.push_layer<BoardLayer>(BoardLayerDesc{ game, opponent, factory, false, release, &shell->observer() });
         shell->bind(*layer);
         graphics->add_client(probe);
     }
@@ -126,6 +130,7 @@ struct ShellRig
     {
         simulation->update(0.016);
         layer->update(0.016);
+        shell->update(0.016);
         graphics->update(0.016);
     }
 
@@ -755,7 +760,7 @@ TEST_CASE("OasisLayer: the chrome lists the menus and a warm frame allocates not
         frame();
     }
     const LayoutTree& tree = shell.context().layout();
-    for (const char* name : { "Game", "Opponent", "View", "Window", "Help" })
+    for (const char* name : { "File", "Game", "Opponent", "View", "Window", "Help" })
     {
         bool found = false;
         for (uint32_t index = 0; index < tree.node_count(); ++index)
@@ -767,6 +772,232 @@ TEST_CASE("OasisLayer: the chrome lists the menus and a warm frame allocates not
     const MemoryStats before = test::all_allocations();
     frame();
     CHECK(memory_delta(before, test::all_allocations()).allocation_count == 0);
+}
+
+TEST_CASE("OasisLayer: --replay opens the log in the dashboard, shows its controls and holds the board's input")
+{
+    test::FakeFontSource* source = nullptr;
+    Font font = test::make_fake_font(source);
+    LayoutFile layout_file;
+    test::TempLog log(test::synthetic_log(2, 4));
+    PolledInput input;
+    InputRouter router;
+    oasis::Options options;
+    options.replay = log.path();
+    oasis::OasisLayer shell{ options };
+    shell.use_graphics(router);
+    shell.set_font(&font);
+    ImInput im;
+    im.surface_size = k_window;
+    im.delta_time = 1.0f / 60.0f;
+    for (uint32_t index = 0; index < 6; ++index)
+    {
+        input.begin_frame();
+        router.begin_frame(input, k_window);
+        shell.run(im);
+        router.begin_world();
+    }
+    CHECK(shell.feed().replay_sourced());
+    CHECK(shell.feed().size() == 8);
+    CHECK(shell.model().replay != nullptr);
+    CHECK(shell.model().selected_sequence == 0);
+    CHECK_FALSE(shell.model().follow_latest);
+}
+
+namespace
+{
+
+const PresentedGraphicsBoard2D& presented(const IGraphicsBoard* board)
+{
+    const PresentedGraphicsBoard2D* result = dynamic_cast<const PresentedGraphicsBoard2D*>(board);
+    REQUIRE(result != nullptr);
+    return *result;
+}
+
+// The view a board shows for the position before decision `ply` of a one-match log.
+BoardView expected_view(const std::string& game, const test::RecordedGame& recorded, size_t ply)
+{
+    UniquePtr<IGame> rules = create_game(game);
+    UniquePtr<IState> state = rules->new_initial_state();
+    for (size_t index = 0; index < ply; ++index)
+    {
+        state->apply(recorded.chosen[index]);
+    }
+    UniquePtr<IGraphicsBoard> reference = create_graphics_board(game, k_all_seats);
+    reference->on_turn(*state);
+    return dynamic_cast<PresentedGraphicsBoard2D&>(*reference).presentation().view();
+}
+
+} // namespace
+
+TEST_CASE("OasisLayer: a replay of the board's own game follows the playhead with pieces and annotations")
+{
+    test::RecordedGame recorded = test::record_game("tictactoe", 4, 1, 0, make_presenter_describer("tictactoe"));
+    test::TempLog log(recorded.text);
+    ShellRig rig("tictactoe", selection::k_human_opponent, std::string(), log.path());
+    rig.frames(6);
+    REQUIRE(rig.shell->replay_board() != nullptr);
+    REQUIRE(rig.shell->model().replay != nullptr);
+    CHECK(rig.shell->annotation_flags().chosen);
+    CHECK(rig.shell->replay_board()->annotation_flags() == rig.shell->annotation_flags());
+    for (size_t ply = 0; ply < recorded.chosen.size(); ++ply)
+    {
+        replay_seek(*rig.shell->model().replay, ply);
+        rig.frames(3);
+        const BoardView expected = expected_view("tictactoe", recorded, ply);
+        const BoardView& shown = presented(rig.shell->replay_board()).presentation().view();
+        CHECK(shown.pieces == expected.pieces);
+        CHECK(shown.status == expected.status);
+        CHECK(find_annotation_kind(rig.shell->annotations(), AnnotationKind::Chosen));
+    }
+}
+
+TEST_CASE("OasisLayer: the replay board only shows: a click on it plays nothing, and Show result drops the annotations")
+{
+    test::RecordedGame recorded = test::record_game("tictactoe", 4, 1, 0, make_presenter_describer("tictactoe"));
+    test::TempLog log(recorded.text);
+    ShellRig rig("tictactoe", selection::k_human_opponent, std::string(), log.path());
+    rig.frames(6);
+    REQUIRE(rig.shell->replay_board() != nullptr);
+    const PresentedGraphicsBoard2D& shown = presented(rig.shell->replay_board());
+    CHECK_FALSE(shown.presentation().accepts_moves());
+    CHECK(find_annotation_kind(rig.shell->annotations(), AnnotationKind::Chosen));
+
+    rig.shell->model().replay->show_result = true;
+    rig.frames(3);
+    CHECK_FALSE(find_annotation_kind(rig.shell->annotations(), AnnotationKind::Chosen));
+    CHECK(shown.presentation().view().pieces.size() == 1);
+}
+
+TEST_CASE("OasisLayer: a replay of another game takes the board's place and closing it hands the live match back")
+{
+    test::RecordedGame recorded = test::record_game("tictactoe", 6, 1, 0, make_presenter_describer("tictactoe"));
+    test::TempLog log(recorded.text);
+    ShellRig rig("hexapawn", selection::k_human_opponent, std::string(), log.path());
+    rig.frames(6);
+    REQUIRE(rig.shell->replay_board() != nullptr);
+    replay_seek(*rig.shell->model().replay, 3);
+    rig.frames(3);
+    CHECK(presented(rig.shell->replay_board()).presentation().view().pieces == expected_view("tictactoe", recorded, 3).pieces);
+    CHECK(find_annotation_kind(rig.shell->annotations(), AnnotationKind::Chosen));
+
+    rig.click_at(rig.cell(7));
+    rig.click_at(rig.cell(4));
+    CHECK(rig.board->presentation().view().status == "White to move");
+
+    rig.click_text("File");
+    rig.frames(2);
+    rig.click_text("Close Replay");
+    rig.frames(4);
+    CHECK(rig.shell->replay_board() == nullptr);
+    CHECK(rig.shell->model().replay == nullptr);
+    rig.click_at(rig.cell(7));
+    rig.click_at(rig.cell(4));
+    rig.frames(2);
+    CHECK(rig.board->presentation().view().status == "Black to move");
+}
+
+TEST_CASE("OasisLayer: a replay of a game with no board keeps the views and says why")
+{
+    const std::string header = R"({"kind":"header","schema_version":1,"game":"nonesuch","params":{},"players":[],"seed":0,"build":""})";
+    test::TempLog log(header + "\n" + test::small_decision(0, 0) + "\n");
+    ShellRig rig("hexapawn", selection::k_human_opponent, std::string(), log.path());
+    rig.frames(6);
+    CHECK(rig.shell->replay_board() == nullptr);
+    REQUIRE(rig.shell->model().replay != nullptr);
+    CHECK(rig.shell->feed().size() == 1);
+}
+
+namespace
+{
+
+struct RecordingDir
+{
+    RecordingDir()
+    {
+        std::filesystem::remove_all(path);
+        update_settings<ReplaySettings>([this](ReplaySettings& settings) { settings.dir = path; });
+    }
+    ~RecordingDir() { std::filesystem::remove_all(path); }
+
+    [[nodiscard]] std::string only_file() const
+    {
+        std::vector<std::string> files;
+        if (std::filesystem::exists(path))
+        {
+            for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(path))
+            {
+                files.push_back(entry.path().string());
+            }
+        }
+        REQUIRE(files.size() == 1);
+        return files.front();
+    }
+
+    std::filesystem::path path = std::filesystem::temp_directory_path() / "oryx_oasis_recordings_test";
+};
+
+void choose_start_recording(ShellRig& rig)
+{
+    rig.click_text("File");
+    rig.frames(2);
+    rig.click_text("Start Recording");
+    rig.frames(3);
+}
+
+} // namespace
+
+TEST_CASE("OasisLayer: Start Recording mid-match asks, and recording from here keeps the moves so far as the log's start")
+{
+    ShellRig rig("tictactoe", selection::k_human_opponent);
+    RecordingDir recordings;
+    rig.play_until_decisions(1);
+    const size_t played = rig.shell->feed().size();
+    choose_start_recording(rig);
+    CHECK(rig.has_text("Record from here"));
+    CHECK(rig.has_text("Restart match"));
+    rig.click_text("Record from here");
+    rig.frames(3);
+    CHECK(rig.layer->match_in_progress());
+    rig.play_until_decisions(played + 1);
+    rig.frames(2);
+
+    ReplayLog log;
+    log.open(recordings.only_file());
+    CHECK(log.header().prefix.size() == played);
+    CHECK(log.record_count() >= 1);
+}
+
+TEST_CASE("OasisLayer: Start Recording mid-match can restart the match so the log starts from the beginning")
+{
+    ShellRig rig("tictactoe", selection::k_human_opponent);
+    RecordingDir recordings;
+    rig.play_until_decisions(1);
+    choose_start_recording(rig);
+    rig.click_text("Restart match");
+    rig.frames(10);
+    CHECK_FALSE(rig.layer->match_in_progress());
+    rig.play_until_decisions(1);
+    rig.frames(2);
+
+    ReplayLog log;
+    log.open(recordings.only_file());
+    CHECK(log.header().prefix.empty());
+    CHECK(log.record_count() >= 1);
+}
+
+TEST_CASE("OasisLayer: Start Recording before any move starts straight away")
+{
+    ShellRig rig("tictactoe", selection::k_human_opponent);
+    RecordingDir recordings;
+    rig.frames(3);
+    choose_start_recording(rig);
+    CHECK_FALSE(rig.has_text("Record from here"));
+    rig.play_until_decisions(1);
+    rig.frames(2);
+    ReplayLog log;
+    log.open(recordings.only_file());
+    CHECK(log.header().prefix.empty());
 }
 
 #endif

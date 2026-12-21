@@ -16,6 +16,8 @@ struct TraceHeader
     std::vector<std::string> players;
     uint64_t seed = 0;
     std::string build;
+    // Actions already played in the first match when the log starts mid-match; replay applies them before the first decision.
+    std::vector<ActionId> prefix;
 };
 
 struct TraceOptions

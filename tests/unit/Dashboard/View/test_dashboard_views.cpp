@@ -127,7 +127,7 @@ std::string first_label(const DashboardFeed& feed)
 
 TEST_CASE("dashboard view: the built-in views register by id and an unknown id is null")
 {
-    for (const char* id : { "probabilities", "values", "decision", "trace", "stats", "search" })
+    for (const char* id : { "probabilities", "values", "decision", "trace", "stats", "search", "replay" })
     {
         UniquePtr<IDashboardView> view = DashboardViewRegistry::create(id);
         REQUIRE(view != nullptr);
@@ -281,7 +281,7 @@ TEST_CASE("dashboard view: clicking the value history selects that record")
 
 TEST_CASE("dashboard view: every view allocates nothing once warm")
 {
-    for (const char* id : { "probabilities", "values", "decision", "trace", "stats" })
+    for (const char* id : { "probabilities", "values", "decision", "trace", "stats", "replay" })
     {
         INFO(id);
         ViewFixture f(id);
@@ -299,7 +299,7 @@ TEST_CASE("dashboard view: every view allocates nothing once warm")
 
 TEST_CASE("dashboard view: a view's frame replays through the null renderer")
 {
-    for (const char* id : { "probabilities", "values", "decision", "trace", "stats" })
+    for (const char* id : { "probabilities", "values", "decision", "trace", "stats", "replay" })
     {
         INFO(id);
         UniquePtr<RendererContext> renderer = create_renderer_context({ RHIBackend::Null });
@@ -386,6 +386,21 @@ TEST_CASE("dashboard trace: clicking a row selects its decision and stops follow
     const RecordView selected = selected_view(f.model);
     REQUIRE(selected.valid);
     CHECK(selected.record->chosen == 10);
+}
+
+TEST_CASE("dashboard trace: a selection made elsewhere scrolls its row into view")
+{
+    ViewFixture f("trace");
+    feed_numbered(f.feed, 400);
+    f.settle();
+    f.frames();
+    select_record(f.model, 300);
+    f.frames(4);
+    CHECK(f.find_text("take 300") != nullptr);
+    select_record(f.model, 150);
+    f.frames(4);
+    CHECK(f.find_text("take 150") != nullptr);
+    CHECK(f.find_text("take 300") == nullptr);
 }
 
 TEST_CASE("dashboard trace: scrolling away from the end pauses following and the toggle resumes it")

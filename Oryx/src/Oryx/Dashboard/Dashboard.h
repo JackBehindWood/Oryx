@@ -4,8 +4,12 @@
 #include "Oryx/Board/BoardLayer.h"
 #include "Oryx/Board/Graphics/IGraphicsBoard.h"
 #include "Oryx/Dashboard/DashboardSettings.h"
+#include "Oryx/Dashboard/ReplaySettings.h"
 #include "Oryx/Dashboard/Feed/DashboardFeed.h"
 #include "Oryx/Dashboard/Feed/DashboardModel.h"
+#include "Oryx/Dashboard/Feed/ReplayFiles.h"
+#include "Oryx/Dashboard/Feed/ReplayPosition.h"
+#include "Oryx/Dashboard/Feed/ReplayPlayer.h"
 #include "Oryx/Dashboard/View/DashboardViewRegistry.h"
 #include "Oryx/Interface/Workbench/Workbench.h"
 
@@ -20,6 +24,7 @@ struct DashboardState
     bool heat = false;
     bool chosen = false;
     bool value = false;
+    std::string last_replay;
 };
 
 template<typename Visitor>
@@ -28,6 +33,7 @@ void reflect(Visitor& v, DashboardState& state)
     v.field("heat", state.heat);
     v.field("chosen", state.chosen);
     v.field("value", state.value);
+    v.field("last_replay", state.last_replay);
 }
 
 // The strategy dashboard as a workbench: one panel per view over a feed the board layer fills with every decision, and the link that shows the selected decision on the board and the board's pointer in the views.
@@ -57,10 +63,31 @@ public:
     void board_created(IGraphicsBoard& board, const std::string& game);
     void board_released(IGraphicsBoard& board);
 
+    // Shows a trace log through the views, replacing any replay already open; a log that cannot be opened is reported in replay_status() and leaves the current state alone.
+    bool open_replay(const std::string& path);
+    // Back to the live feed with the capacity and follow state it had.
+    void close_replay();
+    // Opens the dialog that asks for a log's path (drawn by overlay()).
+    void prompt_open_replay();
+    [[nodiscard]] bool replaying() const { return m_model.replay != nullptr; }
+    [[nodiscard]] ReplayPlayer& player() { return m_player; }
+    [[nodiscard]] const std::string& replay_status() const { return m_replay_status; }
+    // The game state under the playhead, or null while no replay is open or its game cannot be rebuilt (replay_board_status() says why); revision changes with it.
+    [[nodiscard]] const IState* replay_state() const { return replaying() ? replay_position_state(m_position) : nullptr; }
+    [[nodiscard]] uint64_t replay_revision() const { return m_position.revision; }
+    [[nodiscard]] const std::string& replay_board_status() const { return m_position.status; }
+    [[nodiscard]] const std::string& replay_game() const { return m_replay_log->header().game; }
+    // The board that shows the replay (the application owns it); null falls back to the live board.
+    void set_replay_board(IGraphicsBoard* board);
+    // Why the replay has no board of its own ("" when it has one); shown in the status line.
+    void set_replay_board_error(std::string text) { m_board_error = std::move(text); }
+
     void draw() override;
     void status() override;
     void menu() override;
     void toolbar() override;
+    void overlay() override;
+    void command(CommandHandle command, const CommandArgs& args) override;
 
     [[nodiscard]] DashboardFeed& feed() { return m_feed; }
     [[nodiscard]] DashboardModel& model() { return m_model; }
@@ -77,7 +104,13 @@ protected:
 
 private:
     void sync_board();
+    [[nodiscard]] std::string legend_name() const;
+    [[nodiscard]] IGraphicsBoard* target_board() const { return m_replay_board != nullptr && replaying() ? m_replay_board : m_graphics_board; }
     void apply_settings();
+    void set_replay_panels(bool open);
+    void draw_open_prompt();
+    void draw_recordings();
+    void delete_recording(const std::string& path);
 
     const BoardLayer* m_board = nullptr;
     DashboardFeed m_feed;
@@ -92,8 +125,30 @@ private:
     std::vector<UniquePtr<IDashboardView>> m_views;
     std::string m_side_anchor[5];
     SettingsSubscription m_subscription;
+    SettingsSubscription m_replay_subscription;
+    ReplaySettings m_replay_settings;
     DashboardSettings m_settings;
     bool m_settings_dirty = false;
+    UniquePtr<ReplayLog> m_replay_log;
+    ReplayPlayer m_player;
+    ReplayPosition m_position;
+    IGraphicsBoard* m_replay_board = nullptr;
+    IGraphicsBoard* m_synced_board = nullptr;
+    std::string m_board_error;
+    std::string m_replay_status;
+    std::string m_replay_name;
+    std::vector<std::string> m_on_demand_panels;
+    CommandHandle m_open_command;
+    CommandHandle m_close_command;
+    CommandHandle m_transport_commands[7];
+    std::vector<ReplayFileInfo> m_files;
+    std::string m_delete_pending;
+    std::string m_replay_path;
+    char m_prompt_path[512] = {};
+    std::string m_prompt_error;
+    bool m_prompt_requested = false;
+    bool m_prompt_focus = false;
+    bool m_saved_follow = true;
 };
 
 } // namespace oryx

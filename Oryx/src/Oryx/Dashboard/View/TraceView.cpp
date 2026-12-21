@@ -196,6 +196,10 @@ private:
                 return;
             }
         }
+        const uint64_t shown = selected.valid ? selected.record->sequence : UINT64_MAX;
+        // A selection moved from outside (replay playback) must stay visible too.
+        m_reveal = m_reveal || shown != m_seen_sequence;
+        m_seen_sequence = shown;
         if (m_reveal && selected.valid)
         {
             m_reveal = false;
@@ -226,6 +230,7 @@ private:
     }
 
     bool m_reveal = false;
+    uint64_t m_seen_sequence = UINT64_MAX;
 };
 
 OX_REGISTER_DASHBOARD_VIEW(TraceView, "trace")

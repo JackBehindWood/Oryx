@@ -2,6 +2,7 @@
 
 #include "../Game/DummyGame.h"
 
+#include "Oasis/Core/SyntheticTreeObserver.h"
 #include "Oasis/Game/TicTacToeGame.h"
 
 using namespace oryx;
@@ -260,6 +261,42 @@ TEST_CASE("ObserverTee forwards decisions and match starts to every target in or
     tee.on_decision(state, Decision{});
     CHECK(first.decisions == 1);
     CHECK(second.starts == 1);
+}
+
+TEST_CASE("ObserverTee and the synthetic tree observer forward match ends and undo")
+{
+    struct Counter final : IDecisionObserver
+    {
+        int32_t ends = 0;
+        int32_t undos = 0;
+        void on_decision(const IState&, const Decision&) override {}
+        void on_match_end(const Outcome&) override { ++ends; }
+        void on_undo() override { ++undos; }
+    };
+    Counter counter;
+    ObserverTee tee;
+    tee.add(counter);
+    oasis::SyntheticTreeObserver synthetic(tee);
+    synthetic.on_match_end(Outcome{});
+    synthetic.on_undo();
+    CHECK(counter.ends == 1);
+    CHECK(counter.undos == 1);
+}
+
+TEST_CASE("JsonLinesWriter writes the prefix on the header and numbers plies after it")
+{
+    std::ostringstream out;
+    TraceOptions options;
+    options.header.game = "tictactoe";
+    options.header.prefix = { 4, 0 };
+    JsonLinesWriter writer(out, options);
+    oasis::TicTacToeState state;
+    Decision decision;
+    decision.chosen = 8;
+    writer.on_decision(state, decision);
+    const std::vector<std::string> lines = split_lines(out.str());
+    CHECK(lines[0].find("\"prefix\":[4,0]") != std::string::npos);
+    CHECK(lines[1].find("\"ply\":2") != std::string::npos);
 }
 
 TEST_CASE("run_trial adds strategy diagnostics only when collect_diagnostics is set")

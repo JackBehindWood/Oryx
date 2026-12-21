@@ -49,7 +49,7 @@ bool BoardPresentation::update(const IState& state)
     m_next.layout = m_presenter->layout(state);
     m_next.pieces.clear();
     m_next.status.clear();
-    m_presenter->describe_pieces(state, m_seat == k_all_seats ? to_move : m_seat, m_next);
+    m_presenter->describe_pieces(state, m_seat < 0 ? to_move : m_seat, m_next);
 
     if (m_described && same_view(m_view, m_next) && to_move == m_to_move && terminal == m_terminal && legal == m_legal)
     {
