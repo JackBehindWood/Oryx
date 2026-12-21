@@ -15,6 +15,7 @@
 // where a "warm frame allocates nothing" budget went.
 #if defined(__linux__)
 #include <dlfcn.h>
+#include <unistd.h>
 #include <execinfo.h>
 #include <cstdio>
 #include <cstdlib>
@@ -53,7 +54,10 @@ void oryx_trace_report()
         {
             std::fprintf(stderr, "ALLOCTRACE  size %zu\n", oryx_trace_sizes[i]);
             char command[2048];
-            int length = std::snprintf(command, sizeof(command), "addr2line -f -C -p -e /proc/self/exe");
+            char exe[512] = {0};
+            const ssize_t exe_length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+            (void)exe_length;
+            int length = std::snprintf(command, sizeof(command), "addr2line -f -C -p -e %s", exe);
             for (int d = 1; d < oryx_trace_depths[i]; ++d)
             {
                 Dl_info info;
