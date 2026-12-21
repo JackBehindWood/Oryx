@@ -21,7 +21,7 @@ struct SourceLine
     std::string text;
 };
 
-struct Token
+struct MslToken
 {
     enum class Kind : uint8_t
     {
@@ -42,7 +42,7 @@ struct Token
     throw Error(file + ":" + std::to_string(line) + ": " + message);
 }
 
-[[noreturn]] void fail(const Token& token, const std::string& message)
+[[noreturn]] void fail(const MslToken& token, const std::string& message)
 {
     fail(token.file, token.line, message);
 }
@@ -219,7 +219,7 @@ bool is_ident_char(char c)
     return std::isalnum(static_cast<uint8_t>(c)) || c == '_';
 }
 
-void tokenize_text(const std::string& file, uint32_t line, const std::string& text, const MacroMap& macros, bool& in_block_comment, uint32_t depth, std::vector<Token>& tokens)
+void tokenize_text(const std::string& file, uint32_t line, const std::string& text, const MacroMap& macros, bool& in_block_comment, uint32_t depth, std::vector<MslToken>& tokens)
 {
     size_t i = 0;
     while (i < text.size())
@@ -271,7 +271,7 @@ void tokenize_text(const std::string& file, uint32_t line, const std::string& te
             }
             else
             {
-                tokens.push_back({ Token::Kind::Ident, word, file, line });
+                tokens.push_back({ MslToken::Kind::Ident, word, file, line });
             }
             i = end;
         }
@@ -282,7 +282,7 @@ void tokenize_text(const std::string& file, uint32_t line, const std::string& te
             {
                 ++end;
             }
-            tokens.push_back({ Token::Kind::Number, text.substr(i, end - i), file, line });
+            tokens.push_back({ MslToken::Kind::Number, text.substr(i, end - i), file, line });
             i = end;
         }
         else
@@ -290,21 +290,21 @@ void tokenize_text(const std::string& file, uint32_t line, const std::string& te
             const std::string two = text.substr(i, 2);
             if (two == "[[" || two == "]]" || two == "::")
             {
-                tokens.push_back({ Token::Kind::Punct, two, file, line });
+                tokens.push_back({ MslToken::Kind::Punct, two, file, line });
                 i += 2;
             }
             else
             {
-                tokens.push_back({ Token::Kind::Punct, std::string(1, c), file, line });
+                tokens.push_back({ MslToken::Kind::Punct, std::string(1, c), file, line });
                 ++i;
             }
         }
     }
 }
 
-std::vector<Token> tokenize(const std::vector<SourceLine>& lines, const MacroMap& macros)
+std::vector<MslToken> tokenize(const std::vector<SourceLine>& lines, const MacroMap& macros)
 {
-    std::vector<Token> tokens;
+    std::vector<MslToken> tokens;
     bool in_block_comment = false;
     for (const SourceLine& line : lines)
     {
@@ -314,7 +314,7 @@ std::vector<Token> tokenize(const std::vector<SourceLine>& lines, const MacroMap
         }
     }
     const std::string file = lines.empty() ? std::string("shader") : lines.back().file;
-    tokens.push_back({ Token::Kind::End, "", file, lines.empty() ? 0 : lines.back().number });
+    tokens.push_back({ MslToken::Kind::End, "", file, lines.empty() ? 0 : lines.back().number });
     return tokens;
 }
 
@@ -344,7 +344,7 @@ struct StructMember
     uint32_t offset = 0;
     uint32_t size = 0;
     std::vector<Attribute> attributes;
-    Token token;
+    MslToken token;
 };
 
 struct StructInfo
@@ -357,16 +357,16 @@ struct StructInfo
 struct TypeRef
 {
     std::string name;
-    std::vector<std::vector<Token>> args;
+    std::vector<std::vector<MslToken>> args;
 };
 
 struct FunctionInfo
 {
     std::string name;
     std::string qualifier;
-    Token token;
-    std::vector<Token> return_type;
-    std::vector<std::vector<Token>> params;
+    MslToken token;
+    std::vector<MslToken> return_type;
+    std::vector<std::vector<MslToken>> params;
 };
 
 uint32_t align_up(uint32_t value, uint32_t alignment)
@@ -374,14 +374,14 @@ uint32_t align_up(uint32_t value, uint32_t alignment)
     return (value + alignment - 1) / alignment * alignment;
 }
 
-uint32_t parse_uint(const Token& token)
+uint32_t parse_uint(const MslToken& token)
 {
     std::string digits = token.text;
     if (!digits.empty() && (digits.back() == 'u' || digits.back() == 'U'))
     {
         digits.pop_back();
     }
-    if (token.kind != Token::Kind::Number || digits.empty() || digits.find_first_not_of("0123456789") != std::string::npos || digits.size() > 9)
+    if (token.kind != MslToken::Kind::Number || digits.empty() || digits.find_first_not_of("0123456789") != std::string::npos || digits.size() > 9)
     {
         fail(token, "expected an integer literal, got '" + token.text + "'");
     }
@@ -407,16 +407,16 @@ bool is_builtin_attribute(const std::string& name)
 }
 
 // Parses `[[a]] [[b(n)]]` starting at tokens[index]; stops at the first token that is not `[[`.
-std::vector<Attribute> parse_attributes(const std::vector<Token>& tokens, size_t& index)
+std::vector<Attribute> parse_attributes(const std::vector<MslToken>& tokens, size_t& index)
 {
     std::vector<Attribute> attributes;
-    while (index < tokens.size() && tokens[index].text == "[[" && tokens[index].kind == Token::Kind::Punct)
+    while (index < tokens.size() && tokens[index].text == "[[" && tokens[index].kind == MslToken::Kind::Punct)
     {
         ++index;
         while (index < tokens.size() && tokens[index].text != "]]")
         {
-            const Token& name = tokens[index];
-            if (name.kind != Token::Kind::Ident)
+            const MslToken& name = tokens[index];
+            if (name.kind != MslToken::Kind::Ident)
             {
                 fail(name, "malformed attribute");
             }
@@ -427,7 +427,7 @@ std::vector<Attribute> parse_attributes(const std::vector<Token>& tokens, size_t
             {
                 has_argument = true;
                 ++index;
-                if (index < tokens.size() && tokens[index].kind == Token::Kind::Number)
+                if (index < tokens.size() && tokens[index].kind == MslToken::Kind::Number)
                 {
                     attribute.value = parse_uint(tokens[index]);
                 }
@@ -517,26 +517,26 @@ bool is_builtin_output(const std::vector<Attribute>& attributes)
 }
 
 // Reads `name` or `metal::name` plus an optional `<arg, arg>` list from tokens[index...].
-TypeRef parse_type_ref(const std::vector<Token>& tokens, size_t& index)
+TypeRef parse_type_ref(const std::vector<MslToken>& tokens, size_t& index)
 {
     TypeRef type;
     if (index + 1 < tokens.size() && tokens[index].text == "metal" && tokens[index + 1].text == "::")
     {
         index += 2;
     }
-    if (index >= tokens.size() || tokens[index].kind != Token::Kind::Ident)
+    if (index >= tokens.size() || tokens[index].kind != MslToken::Kind::Ident)
     {
-        fail(tokens.empty() ? Token{} : tokens[std::min(index, tokens.size() - 1)], "expected a type name");
+        fail(tokens.empty() ? MslToken{} : tokens[std::min(index, tokens.size() - 1)], "expected a type name");
     }
     type.name = tokens[index++].text;
     if (index < tokens.size() && tokens[index].text == "<")
     {
         ++index;
         uint32_t depth = 0;
-        std::vector<Token> arg;
+        std::vector<MslToken> arg;
         while (index < tokens.size())
         {
-            const Token& token = tokens[index];
+            const MslToken& token = tokens[index];
             if (token.text == "<")
             {
                 ++depth;
@@ -613,7 +613,7 @@ enum class BindingSpace : uint8_t
 class Parser
 {
 public:
-    Parser(const std::vector<Token>& tokens, const ShaderCompilerInput& input)
+    Parser(const std::vector<MslToken>& tokens, const ShaderCompilerInput& input)
         : m_tokens(tokens)
         , m_input(input)
     {
@@ -626,11 +626,11 @@ public:
     }
 
 private:
-    const Token& peek(size_t ahead = 0) const { return m_tokens[std::min(m_index + ahead, m_tokens.size() - 1)]; }
-    bool at_end() const { return peek().kind == Token::Kind::End; }
-    bool at(const char* text) const { return peek().kind != Token::Kind::End && peek().text == text; }
+    const MslToken& peek(size_t ahead = 0) const { return m_tokens[std::min(m_index + ahead, m_tokens.size() - 1)]; }
+    bool at_end() const { return peek().kind == MslToken::Kind::End; }
+    bool at(const char* text) const { return peek().kind != MslToken::Kind::End && peek().text == text; }
 
-    const Token& expect(const char* text)
+    const MslToken& expect(const char* text)
     {
         if (!at(text))
         {
@@ -697,7 +697,7 @@ private:
     void parse_struct()
     {
         ++m_index;
-        if (peek().kind != Token::Kind::Ident)
+        if (peek().kind != MslToken::Kind::Ident)
         {
             fail(peek(), "expected a struct name");
         }
@@ -718,12 +718,12 @@ private:
             }
             StructMember member;
             member.token = peek();
-            std::vector<Token> type_tokens;
+            std::vector<MslToken> type_tokens;
             while (!at_end() && !at(";") && !at("[["))
             {
                 type_tokens.push_back(m_tokens[m_index++]);
             }
-            if (type_tokens.size() != 2 || type_tokens[0].kind != Token::Kind::Ident || type_tokens[1].kind != Token::Kind::Ident)
+            if (type_tokens.size() != 2 || type_tokens[0].kind != MslToken::Kind::Ident || type_tokens[1].kind != MslToken::Kind::Ident)
             {
                 fail(member.token, "unsupported member declaration in struct '" + info.name + "'");
             }
@@ -752,12 +752,12 @@ private:
     {
         FunctionInfo function;
         function.token = peek();
-        std::vector<Token> head;
+        std::vector<MslToken> head;
         while (!at_end() && !at("(") && !at(";") && !at("{"))
         {
             head.push_back(m_tokens[m_index++]);
         }
-        if (!at("(") || head.size() < 2 || head.back().kind != Token::Kind::Ident)
+        if (!at("(") || head.size() < 2 || head.back().kind != MslToken::Kind::Ident)
         {
             fail(function.token, "unsupported top-level construct near '" + function.token.text + "'");
         }
@@ -772,7 +772,7 @@ private:
         function.return_type = head;
 
         ++m_index;
-        std::vector<Token> param;
+        std::vector<MslToken> param;
         uint32_t depth = 0;
         while (true)
         {
@@ -860,7 +860,7 @@ private:
         reflection.stage = m_input.stage;
         std::set<std::string> names;
         std::vector<BindingRange> ranges[3];
-        for (const std::vector<Token>& param : entry->params)
+        for (const std::vector<MslToken>& param : entry->params)
         {
             reflect_parameter(*entry, param, reflection, names, ranges);
         }
@@ -869,7 +869,7 @@ private:
         return reflection;
     }
 
-    void reserve_slot(const Token& where, BindingSpace space, uint32_t slot, uint32_t count, const std::string& name, std::vector<BindingRange> (&ranges)[3])
+    void reserve_slot(const MslToken& where, BindingSpace space, uint32_t slot, uint32_t count, const std::string& name, std::vector<BindingRange> (&ranges)[3])
     {
         std::vector<BindingRange>& used = ranges[static_cast<size_t>(space)];
         for (const BindingRange& range : used)
@@ -882,22 +882,22 @@ private:
         used.push_back({ slot, slot + count, name });
     }
 
-    void reflect_parameter(const FunctionInfo& entry, const std::vector<Token>& param, ShaderReflection& reflection, std::set<std::string>& names, std::vector<BindingRange> (&ranges)[3])
+    void reflect_parameter(const FunctionInfo& entry, const std::vector<MslToken>& param, ShaderReflection& reflection, std::set<std::string>& names, std::vector<BindingRange> (&ranges)[3])
     {
         size_t attribute_start = 0;
         while (attribute_start < param.size() && param[attribute_start].text != "[[")
         {
             ++attribute_start;
         }
-        const std::vector<Token> declarator(param.begin(), param.begin() + static_cast<std::ptrdiff_t>(attribute_start));
+        const std::vector<MslToken> declarator(param.begin(), param.begin() + static_cast<std::ptrdiff_t>(attribute_start));
         size_t cursor = attribute_start;
         const std::vector<Attribute> attributes = parse_attributes(param, cursor);
-        if (declarator.size() < 2 || declarator.back().kind != Token::Kind::Ident)
+        if (declarator.size() < 2 || declarator.back().kind != MslToken::Kind::Ident)
         {
             fail(param.empty() ? entry.token : param[0], "malformed parameter in '" + entry.name + "'");
         }
-        const Token name_token = declarator.back();
-        std::vector<Token> type_tokens(declarator.begin(), declarator.end() - 1);
+        const MslToken name_token = declarator.back();
+        std::vector<MslToken> type_tokens(declarator.begin(), declarator.end() - 1);
         bool is_reference = false;
         bool is_pointer = false;
         if (!type_tokens.empty() && type_tokens.back().text == "&")
@@ -911,8 +911,8 @@ private:
             type_tokens.pop_back();
         }
         std::string address_space;
-        std::vector<Token> type_only;
-        for (const Token& token : type_tokens)
+        std::vector<MslToken> type_only;
+        for (const MslToken& token : type_tokens)
         {
             if (token.text == "constant" || token.text == "device" || token.text == "thread" || token.text == "threadgroup")
             {
@@ -1037,7 +1037,7 @@ private:
         reflection.parameters.push_back(std::move(binding));
     }
 
-    void reflect_texture(const Token& where, const TypeRef& type, ShaderBinding& binding)
+    void reflect_texture(const MslToken& where, const TypeRef& type, ShaderBinding& binding)
     {
         const TextureKind* kind = find_texture_kind(type.name);
         if (kind == nullptr)
@@ -1085,7 +1085,7 @@ private:
         }
     }
 
-    void reflect_stage_in(const Token& where, const TypeRef& type, ShaderReflection& reflection)
+    void reflect_stage_in(const MslToken& where, const TypeRef& type, ShaderReflection& reflection)
     {
         const StructInfo* info = find_struct(type.name);
         if (info == nullptr)
@@ -1207,7 +1207,7 @@ private:
         }
     }
 
-    const std::vector<Token>& m_tokens;
+    const std::vector<MslToken>& m_tokens;
     const ShaderCompilerInput& m_input;
     size_t m_index = 0;
     std::map<std::string, StructInfo> m_structs;
@@ -1254,7 +1254,7 @@ ShaderCompilerOutput MslShaderCompiler::compile(const ShaderCompilerInput& input
     expand_includes(input.source.name, input.source.text, lines, stack, included, input);
 
     const std::vector<SourceLine> live = evaluate_conditionals(lines, macros);
-    const std::vector<Token> tokens = tokenize(live, macros);
+    const std::vector<MslToken> tokens = tokenize(live, macros);
 
     ShaderCompilerOutput output;
     output.reflection = Parser(tokens, input).run();
